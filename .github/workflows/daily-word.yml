@@ -1,0 +1,44 @@
+name: Daily Tamil Word of the Day
+
+on:
+  schedule:
+    # GitHub Actions cron is ALWAYS in UTC.
+    # 6:30 PM IST (Asia/Kolkata, UTC+5:30) = 13:00 UTC
+    - cron: '0 13 * * *'
+  workflow_dispatch:   # manual "Run workflow" button for testing
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Tamil font so the image doesn't render as boxes
+      - name: Install Tamil font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Prepare follow QR
+        run: python prepare_qr.py
+
+      - name: Run pipeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IG_USER_ID:     ${{ secrets.IG_USER_ID }}
+          IMGBB_API_KEY:  ${{ secrets.IMGBB_API_KEY }}
+          # Token lives in the Gist, not here. These let us read/refresh it:
+          GIST_ID:        ${{ secrets.GIST_ID }}
+          GIST_TOKEN:     ${{ secrets.GIST_TOKEN }}
+          FB_APP_ID:      ${{ secrets.FB_APP_ID }}
+          FB_APP_SECRET:  ${{ secrets.FB_APP_SECRET }}
+        run: python main.py

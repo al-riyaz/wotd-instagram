@@ -1,0 +1,31 @@
+name: Weekly Token Refresh
+
+# Safety net: refreshes the Instagram token once a week even if a daily
+# post is skipped or fails, so the 60-day token never lapses. The daily
+# job also refreshes after each post; this just guarantees it.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Refresh and store token
+        env:
+          GIST_ID:       ${{ secrets.GIST_ID }}
+          GIST_TOKEN:    ${{ secrets.GIST_TOKEN }}
+          FB_APP_ID:     ${{ secrets.FB_APP_ID }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+        run: python token_store.py
