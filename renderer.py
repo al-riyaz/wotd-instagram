@@ -35,13 +35,15 @@ POST_HTML = """
   .content {{
     flex:1; display:flex; flex-direction:column;
     justify-content:center; align-items:center; padding:80px 90px 0;
+    width:100%; overflow:hidden;
   }}
   .kicker  {{ font-size:30px; letter-spacing:6px; text-transform:uppercase; opacity:.6; margin-bottom:24px; }}
-  .english {{ font-size:72px; font-weight:800; margin-bottom:10px; }}
+  .english {{ font-size:72px; font-weight:800; margin-bottom:10px; max-width:100%; overflow-wrap:break-word; }}
   .pos     {{ font-size:28px; opacity:.55; margin-bottom:44px; font-style:italic; }}
-  .rule    {{ width:110px; height:3px; background:#e8b04b; margin-bottom:44px; }}
-  .tamil   {{ font-size:118px; font-weight:800; line-height:1.15; margin-bottom:26px; }}
-  .gloss   {{ font-size:46px; font-weight:400; opacity:.9; max-width:840px; line-height:1.45; }}
+  .rule    {{ width:110px; height:3px; background:#e8b04b; margin-bottom:44px; flex-shrink:0; }}
+  .tamil   {{ font-size:{tamil_size}px; font-weight:800; line-height:1.15; margin-bottom:26px;
+             max-width:100%; overflow-wrap:break-word; word-break:break-word; }}
+  .gloss   {{ font-size:{gloss_size}px; font-weight:400; opacity:.9; max-width:900px; line-height:1.45; overflow-wrap:break-word; }}
 
   /* Follow CTA bar */
   .cta {{
@@ -77,8 +79,31 @@ POST_HTML = """
 """
 
 
+def _fit_sizes(tamil_word, gloss):
+    """Pick font sizes that keep long Tamil text inside the 1080px card.
+
+    Tamil glyphs are wide; a ~9-char word at 118px already fills the width.
+    Scale down as length grows, with sensible floors so it stays readable.
+    """
+    n = len(tamil_word)
+    if n <= 8:
+        tamil_size = 118
+    elif n <= 11:
+        tamil_size = 96
+    elif n <= 14:
+        tamil_size = 78
+    elif n <= 18:
+        tamil_size = 64
+    else:
+        tamil_size = 54
+
+    gloss_size = 46 if len(gloss) <= 30 else (40 if len(gloss) <= 45 else 34)
+    return tamil_size, gloss_size
+
+
 def render_post(word_data, translation):
     os.makedirs(OUT_DIR, exist_ok=True)
+    tamil_size, gloss_size = _fit_sizes(translation["word"], translation["gloss"])
     html = POST_HTML.format(
         english=word_data["word"],
         pos=word_data.get("pos_pron", "") or "",
@@ -86,6 +111,8 @@ def render_post(word_data, translation):
         gloss=translation["gloss"],
         qr=_qr_data_uri(),
         handle=HANDLE,
+        tamil_size=tamil_size,
+        gloss_size=gloss_size,
     )
     with sync_playwright() as p:
         browser = p.chromium.launch()

@@ -1,4 +1,4 @@
-"""Scrape the  Word of the Day.
+"""Scrape the Merriam-Webster Word of the Day.
 
 Prefers Open Graph meta tags (stable) and falls back to content blocks.
 """

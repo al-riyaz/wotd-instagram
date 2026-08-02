@@ -122,3 +122,32 @@ need this — it accepts the image bytes directly.
 
 If you'd rather use AWS S3 for hosting (given your setup), that's an easy
 swap in `publisher._host_image`.
+
+---
+
+## Troubleshooting: Facebook post fails with 400 Bad Request
+
+Instagram succeeding while Facebook returns `400` almost always means one
+of three things (a 400 is permanent — retrying won't help; fix the cause):
+
+1. **Token missing a scope.** The token needs `pages_show_list` AND
+   `pages_manage_posts`. Regenerate it in Graph API Explorer with those
+   ticked, then update the Gist (`token.json`).
+2. **Wrong `FB_PAGE_ID`.** It must be the Page's id from `me/accounts`,
+   not your personal profile id or the app id.
+3. **Not a Page admin.** You must have an admin/content role on the Page.
+
+Run the built-in diagnostic to see exactly which one it is:
+```
+export GIST_ID=...  GIST_TOKEN=...  FB_PAGE_ID=...
+python debug_facebook.py
+```
+It prints your token's granted permissions, the Pages you administer with
+their ids, and whether FB_PAGE_ID matches one. Fix whatever it flags.
+
+## Retry behavior
+
+The publisher retries **transient** errors (429 rate limit, 500/502/503/504)
+up to 3 times with backoff. **Permanent** errors (like the 400 above) are
+NOT retried — they surface immediately with Facebook's own error message so
+you can fix the real cause.
