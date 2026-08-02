@@ -159,6 +159,13 @@ If it still occurs, check: the presigned URL returns 200 with
 `image/jpeg` (not HTML), the image is under 8MB, and no bucket policy or
 firewall blocks Facebook's crawler.
 
+**Region/redirect note:** the S3 client is pinned to your bucket's
+**regional endpoint** (`s3.<region>.amazonaws.com`). This matters because
+a bucket outside us-east-1 accessed via the generic `s3.amazonaws.com`
+host returns a 307 redirect, and Instagram's fetcher won't follow it —
+causing "The media could not be fetched from this URI". Just make sure
+`AWS_REGION` matches where your bucket actually lives.
+
 ## Troubleshooting: Facebook "Object with ID does not exist... missing permissions"
 
 The `***` in the log is GitHub masking your `FB_PAGE_ID`. This is the

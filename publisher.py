@@ -64,11 +64,20 @@ def _request_with_retry(method, url, *, retries=3, backoff=5, **kwargs):
 
 def _s3_client():
     import boto3
+    from botocore.config import Config
+    region = os.environ.get("AWS_REGION", "ap-south-1")
     return boto3.client(
         "s3",
-        region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+        region_name=region,
         aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+        # Force virtual-hosted REGIONAL endpoints. Without this, buckets
+        # outside us-east-1 get a generic s3.amazonaws.com URL that issues
+        # a 307 redirect to the regional host — and Instagram's media
+        # fetcher does NOT follow redirects, so the image download fails
+        # with "The media could not be fetched from this URI".
+        endpoint_url=f"https://s3.{region}.amazonaws.com",
+        config=Config(s3={"addressing_style": "virtual"}, signature_version="s3v4"),
     )
 
 
@@ -198,6 +207,39 @@ def publish_facebook(image_path, caption, user_token):
     return r.json().get("post_id") or r.json().get("id")
 
 
+def preflight_facebook(token):
+    """Validate Facebook posting is possible BEFORE we render/post.
+
+    Returns None if OK, or a human-readable reason string if not — so the
+    log tells you exactly what to fix instead of a generic Graph API 400.
+    """
+    page_id = os.environ.get("FB_PAGE_ID", "")
+    if not page_id:
+        return "FB_PAGE_ID is not set."
+
+    # What Pages can this token administer?
+    try:
+        r = requests.get(
+            f"{GRAPH}/me/accounts",
+            params={"fields": "id,name", "access_token": token}, timeout=30,
+        )
+    except Exception as e:
+        return f"could not reach Graph API: {e}"
+    if r.status_code >= 400:
+        err = r.json().get("error", {}).get("message", r.text[:150])
+        return f"token can't list Pages ({err}). Likely missing pages_show_list."
+
+    pages = r.json().get("data", [])
+    ids = {p["id"]: p["name"] for p in pages}
+    if not pages:
+        return ("token administers no Pages — grant pages_show_list + "
+                "pages_manage_posts and ensure you're a Page admin.")
+    if page_id not in ids:
+        return (f"FB_PAGE_ID {page_id} is not among your Pages "
+                f"{list(ids.keys())}. Set it to the correct Page id.")
+    return None  # all good
+
+
 # ---------- orchestration ----------
 
 def publish_all(image_path, caption):
@@ -206,6 +248,12 @@ def publish_all(image_path, caption):
     token = read_token()
     results = {}
 
+    # Preflight Facebook so a config problem is reported clearly up front
+    # (it doesn't stop Instagram from posting).
+    fb_problem = preflight_facebook(token)
+    if fb_problem:
+        print(f"    ⚠ Facebook preflight: {fb_problem}")
+
     try:
         results["instagram"] = publish_instagram(image_path, caption, token)
         print(f"    Instagram OK: {results['instagram']}")
@@ -213,16 +261,22 @@ def publish_all(image_path, caption):
         results["instagram"] = f"FAILED: {e}"
         print(f"    Instagram FAILED: {e}")
 
-    try:
-        results["facebook"] = publish_facebook(image_path, caption, token)
-        print(f"    Facebook OK: {results['facebook']}")
-    except Exception as e:
-        results["facebook"] = f"FAILED: {e}"
-        print(f"    Facebook FAILED: {e}")
+    if fb_problem:
+        results["facebook"] = f"SKIPPED: {fb_problem}"
+        print(f"    Facebook SKIPPED: {fb_problem}")
+    else:
+        try:
+            results["facebook"] = publish_facebook(image_path, caption, token)
+            print(f"    Facebook OK: {results['facebook']}")
+        except Exception as e:
+            results["facebook"] = f"FAILED: {e}"
+            print(f"    Facebook FAILED: {e}")
 
-    # If BOTH failed, raise so the workflow shows red.
-    if all(str(v).startswith("FAILED") for v in results.values()):
-        raise RuntimeError(f"All platforms failed: {results}")
+    # Fail the run only if NOTHING posted (both failed/skipped).
+    posted = [v for v in results.values()
+              if not str(v).startswith(("FAILED", "SKIPPED"))]
+    if not posted:
+        raise RuntimeError(f"Nothing posted: {results}")
 
     return results
 
