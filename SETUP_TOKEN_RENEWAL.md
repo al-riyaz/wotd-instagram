@@ -65,7 +65,6 @@ it's in the Gist now):
 | Secret          | Value                                    |
 |-----------------|------------------------------------------|
 | `GEMINI_API_KEY`| Google Gemini key                        |
-| `IMGBB_API_KEY` | imgbb key                                |
 | `IG_USER_ID`    | Instagram business account id            |
 | `GIST_ID`       | the token Gist's id                      |
 | `GIST_TOKEN`    | fine-grained PAT (Gists read/write only) |

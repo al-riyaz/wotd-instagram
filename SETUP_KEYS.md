@@ -25,22 +25,8 @@ secret, e.g. `gemini-2.5-flash`.
 
 ---
 
-## 2. IMGBB_API_KEY (free image host)
 
-Instagram's API can only post an image that lives at a public URL, so we
-upload the rendered PNG to imgbb first and hand Instagram that link.
-
-1. Create a free account at https://imgbb.com.
-2. Go to https://api.imgbb.com and click **Get API key**.
-3. Copy it.
-
-→ value for secret `IMGBB_API_KEY`
-
-(If you'd rather use AWS S3, tell me and I'll swap the host function.)
-
----
-
-## 3 & 4. Instagram (IG_USER_ID + IG_ACCESS_TOKEN)
+## 2 & 3. Instagram (IG_USER_ID + IG_ACCESS_TOKEN)
 
 This is the involved one. Instagram only allows API posting from a
 **Business or Creator** account that is linked to a **Facebook Page**.
@@ -68,16 +54,18 @@ This is the involved one. Instagram only allows API posting from a
    - `instagram_content_publish`
    - `pages_show_list`
    - `pages_read_engagement`
+   - `pages_manage_posts`   ← needed to post to the Facebook Page
    - `business_management`
 4. This gives a **short-lived** token (~1 hour). Use it to find your IG
    user ID, then exchange it for a long-lived one (below).
 
 **Find your Instagram user ID** — in the Explorer, run these GET calls:
 ```
-me/accounts                     → note your Page's "id"
+me/accounts                     → note your Page's "id"  (= FB_PAGE_ID)
 {page-id}?fields=instagram_business_account
 ```
-The `instagram_business_account.id` value is your **IG_USER_ID**.
+The Page's `id` from `me/accounts` is your **FB_PAGE_ID** (for Facebook
+posting). The `instagram_business_account.id` value is your **IG_USER_ID**.
 
 **Exchange for a long-lived token (~60 days)** — paste this URL in a
 browser, filling in the three blanks (App ID and App Secret are under
@@ -110,8 +98,9 @@ The `access_token` it returns is your **IG_ACCESS_TOKEN**.
    | Secret name        | Value                          |
    |--------------------|--------------------------------|
    | `GEMINI_API_KEY`   | Google Gemini key              |
-   | `IMGBB_API_KEY`    | imgbb key                      |
    | `IG_USER_ID`       | Instagram business account id  |
+   | `FB_PAGE_ID`       | Facebook Page id (from me/accounts) |
+   | `IMGBB_API_KEY`    | free image host key (for IG)   |
 
    The Instagram **token** is NOT a secret — it lives in a private
    Gist and auto-renews. Follow **SETUP_TOKEN_RENEWAL.md** to set up
@@ -121,3 +110,15 @@ The `access_token` it returns is your **IG_ACCESS_TOKEN**.
 4. Test now: **Actions → Daily Tamil Word of the Day → Run workflow**.
    Check the log — it prints each of the four steps. If it posts, you're
    done; it'll then run itself every day at 6:30 PM IST.
+
+---
+
+## Note on the imgbb image host
+
+Instagram's API can only post an image that's already at a public URL, so
+the pipeline uploads the rendered PNG to **imgbb** (free, get a key at
+https://api.imgbb.com) and hands Instagram that link. Facebook doesn't
+need this — it accepts the image bytes directly.
+
+If you'd rather use AWS S3 for hosting (given your setup), that's an easy
+swap in `publisher._host_image`.

@@ -2,8 +2,8 @@
 
 Uses an HTML template screenshotted with Playwright. Browser font
 fallback handles Tamil glyphs, so we avoid the Pillow font-bundling
-headache. The Instagram follow QR (assets/qr_clean.png) is embedded as a
-base64 data URI so it renders inline and stays scannable.
+headache. The Instagram/Facebook follow QR (assets/qr_clean.png) is
+embedded as a base64 data URI so it renders inline and stays scannable.
 """
 import os
 import base64
@@ -18,8 +18,7 @@ HANDLE = "@rya_riyaz"
 
 def _qr_data_uri():
     with open(QR_PATH, "rb") as f:
-        b64 = base64.b64encode(f.read()).decode()
-    return f"data:image/png;base64,{b64}"
+        return "data:image/png;base64," + base64.b64encode(f.read()).decode()
 
 
 POST_HTML = """

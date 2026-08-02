@@ -1,4 +1,4 @@
-name: Daily Tamil Word of the Day
+name: Daily Tamil Word of the Day (IG + FB)
 
 on:
   schedule:
@@ -35,6 +35,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID:     ${{ secrets.IG_USER_ID }}
+          FB_PAGE_ID:     ${{ secrets.FB_PAGE_ID }}
           IMGBB_API_KEY:  ${{ secrets.IMGBB_API_KEY }}
           # Token lives in the Gist, not here. These let us read/refresh it:
           GIST_ID:        ${{ secrets.GIST_ID }}
