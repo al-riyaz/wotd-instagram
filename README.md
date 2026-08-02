@@ -1,6 +1,6 @@
 # Daily Tamil Word of the Day → Instagram + Facebook
 
-Scrapes Word of the Day, translates it to Tamil with
+Scrapes Merriam-Webster's Word of the Day, translates it to Tamil with
 Gemini, renders a single 1080×1080 image, and posts it to **both
 Instagram and a Facebook Page** — automatically at **6:30 PM IST** every
 day, on free GitHub Actions.
@@ -39,7 +39,13 @@ only fails if BOTH fail.
 Actions → Daily Tamil Word of the Day → Run workflow (the
 `workflow_dispatch` button).
 
-
+## Notes
+- Scraping Merriam-Webster for republishing may conflict with their Terms
+  of Use; their official Dictionary API is the clean alternative for a
+  public/commercial account.
+- WhatsApp is intentionally not included: it has no public API to "post"
+  to a feed/channel — only opt-in template messaging, which is a different
+  product.
 
 ## Follow CTA / QR
 Each post shows a "Follow @rya_riyaz" bar with your Instagram profile QR,

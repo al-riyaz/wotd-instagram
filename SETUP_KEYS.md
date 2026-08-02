@@ -142,3 +142,28 @@ posting. Facebook doesn't need this — it takes the image bytes directly.
 
 The IAM user can only touch objects under `wotd/` in that one bucket —
 nothing else in your AWS account.
+
+---
+
+## Troubleshooting: Instagram "Only photo or video can be accepted as media type" (error 9004)
+
+This means Instagram couldn't fetch/accept the image. The pipeline already
+handles the two most common causes:
+- **Format:** Instagram reliably accepts **JPEG**, not PNG. The pipeline
+  converts the rendered PNG to sRGB JPEG before upload (PNG is a known
+  trigger for this error).
+- **Access:** the image is served from S3 with `Content-Type: image/jpeg`
+  via a presigned URL Instagram can fetch directly (no redirects/login).
+
+If it still occurs, check: the presigned URL returns 200 with
+`image/jpeg` (not HTML), the image is under 8MB, and no bucket policy or
+firewall blocks Facebook's crawler.
+
+## Troubleshooting: Facebook "Object with ID does not exist... missing permissions"
+
+The `***` in the log is GitHub masking your `FB_PAGE_ID`. This is the
+Page-token lookup failing — same fix as the earlier FB 400: run
+`python debug_facebook.py` to see whether it's a wrong `FB_PAGE_ID`, a
+missing `pages_manage_posts`/`pages_show_list` scope, or you're not a Page
+admin. It almost always is the missing scope on a token generated before
+Facebook posting was added.

@@ -48,7 +48,9 @@ def _request_with_retry(method, url, *, retries=3, backoff=5, **kwargs):
     # Raise with the response body so the failure is diagnosable
     detail = ""
     try:
-        detail = last.json().get("error", {}).get("message", "")
+        err = last.json().get("error", {})
+        # error_user_msg is often more specific (e.g. why media fetch failed)
+        detail = err.get("error_user_msg") or err.get("message", "")
     except Exception:
         detail = last.text[:200] if last is not None else "no response"
     raise RuntimeError(f"HTTP {last.status_code}: {detail}")
@@ -70,23 +72,56 @@ def _s3_client():
     )
 
 
-def _s3_upload_presigned(path):
-    """Upload the PNG to the private bucket and return (key, presigned_url).
+def _to_jpeg(png_path):
+    """Convert the rendered PNG to sRGB JPEG in a temp file.
 
-    The URL is valid for 1 hour — plenty for Instagram to fetch it during
-    the media-container step.
+    Instagram's Graph API reliably accepts JPEG; PNG is a known trigger for
+    the 'Only photo or video can be accepted as media type' (9004) error.
+    We flatten onto a solid background (JPEG has no alpha) and force RGB.
+    """
+    import tempfile
+    from PIL import Image
+    im = Image.open(png_path)
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (15, 56, 80))  # matches card bg
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    else:
+        im = im.convert("RGB")
+    fd, jpg_path = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    im.save(jpg_path, "JPEG", quality=92)
+    return jpg_path
+
+
+def _s3_upload_presigned(path):
+    """Convert to JPEG, upload to the private bucket, return (key, url).
+
+    The presigned URL is valid 1 hour — plenty for Instagram to fetch it
+    during the media-container step. Served as image/jpeg.
     """
     import uuid
-    bucket = os.environ["S3_BUCKET"]
-    key = f"wotd/{uuid.uuid4().hex}.png"
-    s3 = _s3_client()
-    s3.upload_file(path, bucket, key, ExtraArgs={"ContentType": "image/png"})
-    url = s3.generate_presigned_url(
-        "get_object",
-        Params={"Bucket": bucket, "Key": key},
-        ExpiresIn=3600,
-    )
-    return key, url
+    jpg_path = _to_jpeg(path)
+    try:
+        bucket = os.environ["S3_BUCKET"]
+        key = f"wotd/{uuid.uuid4().hex}.jpg"
+        s3 = _s3_client()
+        s3.upload_file(
+            jpg_path, bucket, key,
+            ExtraArgs={"ContentType": "image/jpeg"},
+        )
+        url = s3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket, "Key": key},
+            ExpiresIn=3600,
+        )
+        return key, url
+    finally:
+        try:
+            os.remove(jpg_path)
+        except OSError:
+            pass
 
 
 def _s3_delete(key):
