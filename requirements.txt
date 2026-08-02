@@ -1,4 +1,5 @@
 Pillow
 beautifulsoup4
+boto3
 playwright
 requests

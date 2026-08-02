@@ -17,7 +17,9 @@ Settings → Secrets and variables → Actions → New repository secret:
 - `GEMINI_API_KEY`  — Google Gemini API key (translation)
 - `IG_USER_ID`      — Instagram Business account ID
 - `FB_PAGE_ID`      — Facebook Page ID (posts go here)
-- `IMGBB_API_KEY`   — free image host key (Instagram needs a public URL)
+- `S3_BUCKET`       — private S3 bucket for hosting IG images
+- `AWS_REGION`      — bucket region (e.g. ap-south-1)
+- `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` — IAM user creds
 - `GIST_ID`         — private Gist holding the auto-renewing token
 - `GIST_TOKEN`      — fine-grained PAT, Gists read/write only
 - `FB_APP_ID`       — Facebook App ID (for token refresh)

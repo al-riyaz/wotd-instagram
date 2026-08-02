@@ -14,7 +14,6 @@ Facebook Page (photo post):
 """
 import os
 import time
-import base64
 import requests
 
 from token_store import read_token
@@ -55,40 +54,74 @@ def _request_with_retry(method, url, *, retries=3, backoff=5, **kwargs):
     raise RuntimeError(f"HTTP {last.status_code}: {detail}")
 
 
-# ---------- shared image hosting (for Instagram) ----------
+# ---------- image hosting on S3 (for Instagram) ----------
+#
+# Instagram must fetch the image from a public URL. We keep the bucket
+# fully PRIVATE and hand Instagram a short-lived PRESIGNED URL instead,
+# then delete the object after the post is published.
 
-def _host_image(path):
-    """Upload a PNG and return a public URL (imgbb free tier)."""
-    key = os.environ["IMGBB_API_KEY"]
-    with open(path, "rb") as f:
-        data = base64.b64encode(f.read()).decode()
-    r = _request_with_retry(
-        "POST", "https://api.imgbb.com/1/upload",
-        data={"key": key, "image": data}, timeout=60,
+def _s3_client():
+    import boto3
+    return boto3.client(
+        "s3",
+        region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+        aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
     )
-    return r.json()["data"]["url"]
+
+
+def _s3_upload_presigned(path):
+    """Upload the PNG to the private bucket and return (key, presigned_url).
+
+    The URL is valid for 1 hour — plenty for Instagram to fetch it during
+    the media-container step.
+    """
+    import uuid
+    bucket = os.environ["S3_BUCKET"]
+    key = f"wotd/{uuid.uuid4().hex}.png"
+    s3 = _s3_client()
+    s3.upload_file(path, bucket, key, ExtraArgs={"ContentType": "image/png"})
+    url = s3.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": bucket, "Key": key},
+        ExpiresIn=3600,
+    )
+    return key, url
+
+
+def _s3_delete(key):
+    try:
+        _s3_client().delete_object(Bucket=os.environ["S3_BUCKET"], Key=key)
+    except Exception as e:
+        # Non-fatal: the post already succeeded; just log leftover object.
+        print(f"    (warning) could not delete S3 object {key}: {e}")
 
 
 # ---------- Instagram ----------
 
 def publish_instagram(image_path, caption, token):
     ig_user = os.environ["IG_USER_ID"]
-    image_url = _host_image(image_path)
+    s3_key, image_url = _s3_upload_presigned(image_path)
 
-    r = _request_with_retry(
-        "POST", f"{GRAPH}/{ig_user}/media",
-        data={"image_url": image_url, "caption": caption, "access_token": token},
-        timeout=60,
-    )
-    creation_id = r.json()["id"]
+    try:
+        r = _request_with_retry(
+            "POST", f"{GRAPH}/{ig_user}/media",
+            data={"image_url": image_url, "caption": caption, "access_token": token},
+            timeout=60,
+        )
+        creation_id = r.json()["id"]
 
-    time.sleep(5)  # let IG finish processing the container
-    r = _request_with_retry(
-        "POST", f"{GRAPH}/{ig_user}/media_publish",
-        data={"creation_id": creation_id, "access_token": token},
-        timeout=60,
-    )
-    return r.json().get("id")
+        time.sleep(5)  # let IG finish processing the container
+        r = _request_with_retry(
+            "POST", f"{GRAPH}/{ig_user}/media_publish",
+            data={"creation_id": creation_id, "access_token": token},
+            timeout=60,
+        )
+        return r.json().get("id")
+    finally:
+        # Delete the image whether or not publishing succeeded — Instagram
+        # has already downloaded it by container-creation time.
+        _s3_delete(s3_key)
 
 
 # ---------- Facebook Page ----------

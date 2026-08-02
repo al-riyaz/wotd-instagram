@@ -36,7 +36,11 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID:     ${{ secrets.IG_USER_ID }}
           FB_PAGE_ID:     ${{ secrets.FB_PAGE_ID }}
-          IMGBB_API_KEY:  ${{ secrets.IMGBB_API_KEY }}
+          # S3 image hosting for Instagram (private bucket + presigned URL):
+          S3_BUCKET:       ${{ secrets.S3_BUCKET }}
+          AWS_REGION:      ${{ secrets.AWS_REGION }}
+          AWS_ACCESS_KEY_ID:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           # Token lives in the Gist, not here. These let us read/refresh it:
           GIST_ID:        ${{ secrets.GIST_ID }}
           GIST_TOKEN:     ${{ secrets.GIST_TOKEN }}

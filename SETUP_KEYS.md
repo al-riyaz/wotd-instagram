@@ -100,7 +100,10 @@ The `access_token` it returns is your **IG_ACCESS_TOKEN**.
    | `GEMINI_API_KEY`   | Google Gemini key              |
    | `IG_USER_ID`       | Instagram business account id  |
    | `FB_PAGE_ID`       | Facebook Page id (from me/accounts) |
-   | `IMGBB_API_KEY`    | free image host key (for IG)   |
+   | `S3_BUCKET`        | private S3 bucket name          |
+   | `AWS_REGION`       | bucket region, e.g. ap-south-1 |
+   | `AWS_ACCESS_KEY_ID`| IAM user access key            |
+   | `AWS_SECRET_ACCESS_KEY` | IAM user secret           |
 
    The Instagram **token** is NOT a secret — it lives in a private
    Gist and auto-renews. Follow **SETUP_TOKEN_RENEWAL.md** to set up
@@ -113,41 +116,29 @@ The `access_token` it returns is your **IG_ACCESS_TOKEN**.
 
 ---
 
-## Note on the imgbb image host
+## Note on S3 image hosting for Instagram
 
-Instagram's API can only post an image that's already at a public URL, so
-the pipeline uploads the rendered PNG to **imgbb** (free, get a key at
-https://api.imgbb.com) and hands Instagram that link. Facebook doesn't
-need this — it accepts the image bytes directly.
+Instagram must fetch the post image from a public URL. To keep your bucket
+fully private, the pipeline uploads the PNG, generates a **presigned URL**
+(valid 1 hour) for Instagram to fetch, and **deletes the object** after
+posting. Facebook doesn't need this — it takes the image bytes directly.
 
-If you'd rather use AWS S3 for hosting (given your setup), that's an easy
-swap in `publisher._host_image`.
+### One-time AWS setup
+1. Create a private S3 bucket (block all public access — the default).
+2. Create an IAM user with programmatic access and this minimal policy
+   (replace BUCKET):
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+       "Resource": "arn:aws:s3:::BUCKET/wotd/*"
+     }]
+   }
+   ```
+3. Add `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
+   `AWS_SECRET_ACCESS_KEY` as GitHub secrets.
 
----
-
-## Troubleshooting: Facebook post fails with 400 Bad Request
-
-Instagram succeeding while Facebook returns `400` almost always means one
-of three things (a 400 is permanent — retrying won't help; fix the cause):
-
-1. **Token missing a scope.** The token needs `pages_show_list` AND
-   `pages_manage_posts`. Regenerate it in Graph API Explorer with those
-   ticked, then update the Gist (`token.json`).
-2. **Wrong `FB_PAGE_ID`.** It must be the Page's id from `me/accounts`,
-   not your personal profile id or the app id.
-3. **Not a Page admin.** You must have an admin/content role on the Page.
-
-Run the built-in diagnostic to see exactly which one it is:
-```
-export GIST_ID=...  GIST_TOKEN=...  FB_PAGE_ID=...
-python debug_facebook.py
-```
-It prints your token's granted permissions, the Pages you administer with
-their ids, and whether FB_PAGE_ID matches one. Fix whatever it flags.
-
-## Retry behavior
-
-The publisher retries **transient** errors (429 rate limit, 500/502/503/504)
-up to 3 times with backoff. **Permanent** errors (like the 400 above) are
-NOT retried — they surface immediately with Facebook's own error message so
-you can fix the real cause.
+The IAM user can only touch objects under `wotd/` in that one bucket —
+nothing else in your AWS account.
