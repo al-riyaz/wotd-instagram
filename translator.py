@@ -14,7 +14,7 @@ import requests
 # gemini-flash-latest tracks the newest stable Flash model so this keeps
 # working as Google ships new versions. Override with GEMINI_MODEL if you
 # want to pin a specific one (e.g. gemini-2.5-flash).
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.7-flash")
 BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
