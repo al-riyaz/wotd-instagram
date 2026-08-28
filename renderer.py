@@ -13,7 +13,7 @@ BASE = os.path.dirname(__file__)
 OUT_DIR = os.path.join(BASE, "assets")
 OUT_PATH = os.path.join(OUT_DIR, "post.png")
 QR_PATH = os.path.join(OUT_DIR, "qr_clean.png")
-HANDLE = "@rya_riyaz"
+HANDLE = "@rya_perspective"
 
 
 def _qr_data_uri():
