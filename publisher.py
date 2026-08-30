@@ -289,8 +289,8 @@ def build_caption(word_data, translation):
         "",
         f"தமிழ்: {translation['word']} — {translation['gloss']}",
         "",
-        "✨ Follow @rya_riyaz for a new word every evening!",
-        "🔔 Turn on post notifications so you never miss one.",
+        "✨ Follow @rya_perspective for a new word!",
+        "🔔 which word you are expecting tommorrow.",
         "",
         "#wordoftheday #vocabulary #tamil #languagelearning #english",
     ]
