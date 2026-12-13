@@ -53,5 +53,8 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_PLAYLIST_ID:   ${{ secrets.YT_PLAYLIST_ID }}     # optional
           YT_PLAYLIST_NAME: ${{ vars.YT_PLAYLIST_NAME }}      # optional, default 'Tamil Word of the Day'
+          GEMINI_VIDEO:         ${{ vars.GEMINI_VIDEO }}          # 'off' = plain card Short
+          GEMINI_VIDEO_MODEL:   ${{ vars.GEMINI_VIDEO_MODEL }}    # default gemini-omni-1.2-flash
+          GEMINI_VIDEO_SECONDS: ${{ vars.GEMINI_VIDEO_SECONDS }}  # 4/6/8/10, default 8
           YT_PRIVACY:       ${{ vars.YT_PRIVACY }}          # public/unlisted/private
         run: python main.py

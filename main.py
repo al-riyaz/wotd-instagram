@@ -30,7 +30,8 @@ def main():
     extra = [follow_card] if os.path.exists(follow_card) else []
     from youtube import build_title
     publish_all(image, caption, extra_images=extra,
-                youtube_title=build_title(word_data, translation))
+                youtube_title=build_title(word_data, translation),
+                word_data=word_data, translation=translation)
 
     # Keep the token alive: refresh and store the new 60-day token.
     print("Refreshing access token...")
