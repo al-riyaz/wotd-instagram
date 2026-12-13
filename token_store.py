@@ -82,7 +82,21 @@ def refresh_token(current_token):
         timeout=30,
     )
     if r.status_code != 200:
-        # Don't crash the daily post over a refresh hiccup; keep old token.
+        # A dead token (Meta error code 190: expired, password changed,
+        # session invalidated) can never be refreshed — fail loudly so the
+        # Actions run goes red and GitHub emails you, instead of pretending
+        # the token is fine.
+        try:
+            err = r.json().get("error", {})
+        except ValueError:
+            err = {}
+        if err.get("code") == 190:
+            raise RuntimeError(
+                "Instagram token is invalid and cannot be refreshed — generate a "
+                "new long-lived token and paste it into the Gist's token.json. "
+                f"Meta said: {err.get('message', '')[:200]}"
+            )
+        # Other hiccups (e.g. token too new to refresh): keep the old token.
         print(f"    ! refresh skipped: {r.status_code} {r.text[:120]}")
         return current_token
     return r.json().get("access_token", current_token)
@@ -96,7 +110,7 @@ def refresh_and_store():
         write_token(new)
         print("    token refreshed and stored")
     else:
-        print("    token unchanged (still valid)")
+        print("    token unchanged (not refreshed this time)")
     return new
 
 
