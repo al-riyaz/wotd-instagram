@@ -393,8 +393,7 @@ def publish_threads(image_paths, caption, token):
 
 # ---------- orchestration ----------
 
-def publish_all(image_path, caption, extra_images=None, youtube_title=None,
-                word_data=None, translation=None):
+def publish_all(image_path, caption, extra_images=None, youtube_title=None):
     """Post to every platform. Returns a dict of results; a failure on one
     is recorded but does not prevent the others from posting.
 
@@ -452,16 +451,7 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None,
             from video import make_short
             from youtube import upload_short
             follow = images[1] if multi else None
-            short = None
-            if word_data and (os.environ.get("GEMINI_VIDEO") or "on").lower() != "off":
-                try:
-                    from gemini_video import make_gemini_short
-                    short = make_gemini_short(word_data, translation, follow)
-                    print("    Gemini video Short ready")
-                except Exception as e:
-                    print(f"    ! Gemini video failed, using card Short: {e}")
-            if short is None:
-                short = make_short(image_path, follow)
+            short = make_short(image_path, follow)
             try:
                 results["youtube"] = upload_short(
                     short, youtube_title or "Word of the Day #Shorts", caption)

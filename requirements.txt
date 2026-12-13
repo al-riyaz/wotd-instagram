@@ -3,4 +3,3 @@ beautifulsoup4
 boto3
 playwright
 requests
-google-genai>=2.10.0
