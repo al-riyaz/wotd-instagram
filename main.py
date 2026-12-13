@@ -1,5 +1,6 @@
 """Daily Tamil Word-of-the-Day: scrape -> translate -> render -> post to
 Instagram + Facebook Page."""
+import os
 import sys
 import traceback
 
@@ -23,7 +24,11 @@ def main():
 
     print("4/4 Publishing to Instagram + Facebook...")
     caption = build_caption(word_data, translation)
-    publish_all(image, caption)
+    # Optional second slide (follow card). Delete the file to go back to
+    # single-image posts.
+    follow_card = os.path.join(os.path.dirname(__file__), "assets", "follow_card.jpg")
+    extra = [follow_card] if os.path.exists(follow_card) else []
+    publish_all(image, caption, extra_images=extra)
 
     # Keep the token alive: refresh and store the new 60-day token.
     print("Refreshing access token...")

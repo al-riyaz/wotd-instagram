@@ -105,6 +105,23 @@ def _to_jpeg(png_path):
     return jpg_path
 
 
+def _square(path, size=1080):
+    """Fit an image inside a white square canvas (carousel slides all take
+    the first slide's 1:1 shape, so non-square slides would get cropped)."""
+    import tempfile
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    if im.width == im.height:
+        return path
+    im.thumbnail((size, size), Image.LANCZOS)
+    canvas = Image.new("RGB", (size, size), "white")
+    canvas.paste(im, ((size - im.width) // 2, (size - im.height) // 2))
+    fd, out = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    canvas.save(out, "JPEG", quality=92)
+    return out
+
+
 def _s3_upload_presigned(path):
     """Convert to JPEG, upload to the private bucket, return (key, url).
 
@@ -169,6 +186,40 @@ def publish_instagram(image_path, caption, token):
         _s3_delete(s3_key)
 
 
+def publish_instagram_carousel(image_paths, caption, token):
+    ig_user = os.environ["IG_USER_ID"]
+    keys, children = [], []
+    try:
+        for path in image_paths:
+            key, url = _s3_upload_presigned(path)
+            keys.append(key)
+            r = _request_with_retry(
+                "POST", f"{GRAPH}/{ig_user}/media",
+                data={"image_url": url, "is_carousel_item": "true",
+                      "access_token": token},
+                timeout=60,
+            )
+            children.append(r.json()["id"])
+
+        r = _request_with_retry(
+            "POST", f"{GRAPH}/{ig_user}/media",
+            data={"media_type": "CAROUSEL", "children": ",".join(children),
+                  "caption": caption, "access_token": token},
+            timeout=60,
+        )
+        creation_id = r.json()["id"]
+        time.sleep(10)  # let IG finish processing the carousel
+        r = _request_with_retry(
+            "POST", f"{GRAPH}/{ig_user}/media_publish",
+            data={"creation_id": creation_id, "access_token": token},
+            timeout=60,
+        )
+        return r.json().get("id")
+    finally:
+        for key in keys:
+            _s3_delete(key)
+
+
 # ---------- Facebook Page ----------
 
 def _get_page_token(user_token):
@@ -206,6 +257,29 @@ def publish_facebook(image_path, caption, user_token):
             timeout=120,
         )
     return r.json().get("post_id") or r.json().get("id")
+
+
+def publish_facebook_multi(image_paths, caption, user_token):
+    """Multi-photo Page post: upload each photo unpublished, then attach
+    them all to one feed post."""
+    import json
+    page_id = os.environ["FB_PAGE_ID"]
+    page_token = _get_page_token(user_token)
+    media_ids = []
+    for path in image_paths:
+        with open(path, "rb") as f:
+            r = _request_with_retry(
+                "POST", f"{GRAPH}/{page_id}/photos",
+                data={"published": "false", "access_token": page_token},
+                files={"source": f},
+                timeout=120,
+            )
+        media_ids.append(r.json()["id"])
+    data = {"message": caption, "access_token": page_token}
+    for i, mid in enumerate(media_ids):
+        data[f"attached_media[{i}]"] = json.dumps({"media_fbid": mid})
+    r = _request_with_retry("POST", f"{GRAPH}/{page_id}/feed", data=data, timeout=60)
+    return r.json().get("id")
 
 
 def preflight_facebook(token):
@@ -250,33 +324,61 @@ def preflight_facebook(token):
 THREADS_TEXT_LIMIT = 500
 
 
-def publish_threads(image_path, caption, token):
+def _threads_wait(creation_id, token):
+    """Meta recommends waiting for a container to finish processing."""
+    for _ in range(12):
+        time.sleep(5)
+        st = requests.get(
+            f"{THREADS_GRAPH}/{creation_id}",
+            params={"fields": "status,error_message", "access_token": token},
+            timeout=30,
+        ).json()
+        if st.get("status") == "FINISHED":
+            return
+        if st.get("status") == "ERROR":
+            raise RuntimeError(f"Threads container error: {st.get('error_message')}")
+
+
+def publish_threads(image_paths, caption, token):
+    if isinstance(image_paths, str):
+        image_paths = [image_paths]
     th_user = os.environ["THREADS_USER_ID"]
     text = caption
     if len(text) > THREADS_TEXT_LIMIT:
         text = text[: THREADS_TEXT_LIMIT - 1].rstrip() + "…"
-    s3_key, image_url = _s3_upload_presigned(image_path)
+    keys = []
     try:
-        r = _request_with_retry(
-            "POST", f"{THREADS_GRAPH}/{th_user}/threads",
-            data={"media_type": "IMAGE", "image_url": image_url,
-                  "text": text, "access_token": token},
-            timeout=60,
-        )
+        if len(image_paths) == 1:
+            key, url = _s3_upload_presigned(image_paths[0])
+            keys.append(key)
+            r = _request_with_retry(
+                "POST", f"{THREADS_GRAPH}/{th_user}/threads",
+                data={"media_type": "IMAGE", "image_url": url,
+                      "text": text, "access_token": token},
+                timeout=60,
+            )
+        else:
+            children = []
+            for path in image_paths:
+                key, url = _s3_upload_presigned(path)
+                keys.append(key)
+                r = _request_with_retry(
+                    "POST", f"{THREADS_GRAPH}/{th_user}/threads",
+                    data={"media_type": "IMAGE", "image_url": url,
+                          "is_carousel_item": "true", "access_token": token},
+                    timeout=60,
+                )
+                children.append(r.json()["id"])
+            for cid in children:
+                _threads_wait(cid, token)
+            r = _request_with_retry(
+                "POST", f"{THREADS_GRAPH}/{th_user}/threads",
+                data={"media_type": "CAROUSEL", "children": ",".join(children),
+                      "text": text, "access_token": token},
+                timeout=60,
+            )
         creation_id = r.json()["id"]
-
-        # Meta recommends waiting for the container to finish processing.
-        for _ in range(12):
-            time.sleep(5)
-            st = requests.get(
-                f"{THREADS_GRAPH}/{creation_id}",
-                params={"fields": "status,error_message", "access_token": token},
-                timeout=30,
-            ).json()
-            if st.get("status") == "FINISHED":
-                break
-            if st.get("status") == "ERROR":
-                raise RuntimeError(f"Threads container error: {st.get('error_message')}")
+        _threads_wait(creation_id, token)
 
         r = _request_with_retry(
             "POST", f"{THREADS_GRAPH}/{th_user}/threads_publish",
@@ -285,15 +387,22 @@ def publish_threads(image_path, caption, token):
         )
         return r.json().get("id")
     finally:
-        _s3_delete(s3_key)
+        for key in keys:
+            _s3_delete(key)
 
 
 # ---------- orchestration ----------
 
-def publish_all(image_path, caption):
-    """Post to both platforms. Returns a dict of results; a failure on one
-    is recorded but does not prevent the other from posting."""
+def publish_all(image_path, caption, extra_images=None):
+    """Post to every platform. Returns a dict of results; a failure on one
+    is recorded but does not prevent the others from posting.
+
+    extra_images: optional list of additional image paths. When given, each
+    platform gets a carousel / multi-photo post (main image first).
+    """
     token = read_token()
+    images = [image_path] + [_square(p) for p in (extra_images or [])]
+    multi = len(images) > 1
     results = {}
 
     # Preflight Facebook so a config problem is reported clearly up front
@@ -303,7 +412,10 @@ def publish_all(image_path, caption):
         print(f"    ⚠ Facebook preflight: {fb_problem}")
 
     try:
-        results["instagram"] = publish_instagram(image_path, caption, token)
+        if multi:
+            results["instagram"] = publish_instagram_carousel(images, caption, token)
+        else:
+            results["instagram"] = publish_instagram(image_path, caption, token)
         print(f"    Instagram OK: {results['instagram']}")
     except Exception as e:
         results["instagram"] = f"FAILED: {e}"
@@ -314,7 +426,10 @@ def publish_all(image_path, caption):
         print(f"    Facebook SKIPPED: {fb_problem}")
     else:
         try:
-            results["facebook"] = publish_facebook(image_path, caption, token)
+            if multi:
+                results["facebook"] = publish_facebook_multi(images, caption, token)
+            else:
+                results["facebook"] = publish_facebook(image_path, caption, token)
             print(f"    Facebook OK: {results['facebook']}")
         except Exception as e:
             results["facebook"] = f"FAILED: {e}"
@@ -325,7 +440,7 @@ def publish_all(image_path, caption):
             th_token = read_token(THREADS_TOKEN_FILE)
             if not th_token:
                 raise RuntimeError(f"{THREADS_TOKEN_FILE} missing from the Gist")
-            results["threads"] = publish_threads(image_path, caption, th_token)
+            results["threads"] = publish_threads(images, caption, th_token)
             print(f"    Threads OK: {results['threads']}")
         except Exception as e:
             results["threads"] = f"FAILED: {e}"
