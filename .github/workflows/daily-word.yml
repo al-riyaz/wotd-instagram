@@ -1,4 +1,4 @@
-name: Daily Tamil Word of the Day (IG + FB + Threads + YT Shorts + LinkedIn)
+name: Daily Tamil Word of the Day (IG + FB + Threads + YT Shorts)
 
 on:
   schedule:
@@ -51,9 +51,7 @@ jobs:
           YT_CLIENT_ID:     ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          YT_PLAYLIST_ID:   ${{ secrets.YT_PLAYLIST_ID }}
+          YT_PLAYLIST_ID:   ${{ secrets.YT_PLAYLIST_ID }}     # optional
+          YT_PLAYLIST_NAME: ${{ vars.YT_PLAYLIST_NAME }}      # optional, default 'Tamil Word of the Day'
           YT_PRIVACY:       ${{ vars.YT_PRIVACY }}          # public/unlisted/private
-          # LinkedIn (optional — token lives in the Gist as linkedin_token.json)
-          LINKEDIN_ENABLED: ${{ vars.LINKEDIN_ENABLED }}    # "true" to turn on
-          LINKEDIN_VERSION: ${{ vars.LINKEDIN_VERSION }}    # YYYYMM, optional
         run: python main.py
