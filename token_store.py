@@ -46,9 +46,18 @@ def read_token(filename=TOKEN_FILE):
     r.raise_for_status()
     files = r.json()["files"]
     if filename not in files:
-        if filename == TOKEN_FILE:
-            raise KeyError(f"{TOKEN_FILE} not found in the Gist")
-        return None
+        # Tolerate case / stray-whitespace differences in the Gist filename.
+        for name in files:
+            if name.strip().lower() == filename.lower():
+                filename = name
+                break
+        else:
+            names = ", ".join(repr(n) for n in files)  # names only, never contents
+            msg = f"{filename} not found in the Gist (files present: {names})"
+            if filename == TOKEN_FILE:
+                raise KeyError(msg)
+            print(f"    ! {msg}")
+            return None
     return json.loads(files[filename]["content"])["access_token"]
 
 
