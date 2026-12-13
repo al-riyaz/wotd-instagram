@@ -13,7 +13,7 @@ Secrets:
 
 NOTE: until your Google Cloud project passes YouTube's API compliance
 audit, YouTube locks every API upload to PRIVATE regardless of
-YT_PRIVACY. See SETUP_YOUTUBE_LINKEDIN.md.
+YT_PRIVACY. See SETUP_YOUTUBE.md.
 """
 import json
 import os
@@ -131,7 +131,7 @@ def upload_short(video_path, title, description, tags=None):
     status = video.get("status", {})
     if privacy != "private" and status.get("privacyStatus") == "private":
         print("    ! YouTube kept the video PRIVATE — the API project hasn't "
-              "passed YouTube's audit yet (see SETUP_YOUTUBE_LINKEDIN.md).")
+              "passed YouTube's audit yet (see SETUP_YOUTUBE.md).")
 
     try:
         playlist = os.environ.get("YT_PLAYLIST_ID") or _playlist_by_name(auth)
