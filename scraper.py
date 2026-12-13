@@ -1,19 +1,51 @@
 """Scrape the Merriam-Webster Word of the Day.
 
-Prefers Open Graph meta tags (stable) and falls back to content blocks.
+Merriam-Webster blocks obvious bots (and is stricter with datacenter IPs
+such as GitHub Actions runners), so we try three sources in order:
+
+  1. The WOTD page with full browser-like headers.
+  2. The official WOTD RSS feed (lighter, less often blocked).
+  3. A real headless Chromium via Playwright (already installed in CI).
+
+Every source ends up as HTML that goes through the same parser.
 """
 import re
+import xml.etree.ElementTree as ET
+
 import requests
 from bs4 import BeautifulSoup
 
 URL = "https://www.merriam-webster.com/word-of-the-day"
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; WOTD-bot/1.0)"}
+RSS_URL = "https://www.merriam-webster.com/wotd/feed/rss2"
+
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+HEADERS = {
+    "User-Agent": BROWSER_UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,"
+              "image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+}
 
 
-def scrape_word():
-    resp = requests.get(URL, headers=HEADERS, timeout=20)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
+def _clean(text):
+    return " ".join(text.split()) if text else None
+
+
+# --------------------------------------------------------------------------
+# Source 1 / 3: the full WOTD page (fetched by requests or by Playwright)
+# --------------------------------------------------------------------------
+def _parse_page(html):
+    soup = BeautifulSoup(html, "html.parser")
 
     def meta(prop):
         tag = soup.find("meta", property=prop) or soup.find("meta", attrs={"name": prop})
@@ -27,19 +59,17 @@ def scrape_word():
     pos_pron = None
     pos_tag = soup.select_one(".word-attributes, .main-attr, .word-syllables")
     if pos_tag:
-        pos_pron = " ".join(pos_tag.get_text(" ", strip=True).split())
+        pos_pron = _clean(pos_tag.get_text(" ", strip=True))
 
     # Definition: "What It Means" paragraph
     definition = None
     wim = soup.find(string=re.compile(r"What It Means", re.I))
     if wim:
-        # find the next paragraph after the heading
         heading = wim.find_parent()
         p = heading.find_next("p") if heading else None
         if p:
-            definition = " ".join(p.get_text(" ", strip=True).split())
+            definition = _clean(p.get_text(" ", strip=True))
     if not definition:
-        # fallback to meta description
         definition = meta("og:description")
 
     # Example sentence (line starting with //)
@@ -65,6 +95,109 @@ def scrape_word():
         "slug": slug,
         "source_url": og_url or URL,
     }
+
+
+def _fetch_with_requests():
+    session = requests.Session()
+    resp = session.get(URL, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    return _parse_page(resp.text)
+
+
+def _fetch_with_playwright():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        try:
+            context = browser.new_context(
+                user_agent=BROWSER_UA,
+                locale="en-US",
+                viewport={"width": 1366, "height": 900},
+            )
+            page = context.new_page()
+            resp = page.goto(URL, wait_until="domcontentloaded", timeout=45000)
+            if resp is not None and resp.status >= 400:
+                raise RuntimeError(f"Playwright got HTTP {resp.status}")
+            page.wait_for_selector('meta[property="og:title"]', state="attached", timeout=15000)
+            html = page.content()
+        finally:
+            browser.close()
+    return _parse_page(html)
+
+
+# --------------------------------------------------------------------------
+# Source 2: the RSS feed
+# --------------------------------------------------------------------------
+def _parse_rss(xml_text):
+    root = ET.fromstring(xml_text)
+    item = root.find("./channel/item")
+    if item is None:
+        raise RuntimeError("RSS feed has no items.")
+
+    word = _clean(item.findtext("title"))
+    if word:
+        word = word[0].upper() + word[1:]  # match the page's "Comely" style
+    link = (item.findtext("link") or "").strip()
+    desc_html = item.findtext("description") or ""
+    soup = BeautifulSoup(desc_html, "html.parser")
+    paras = [_clean(p.get_text(" ", strip=True)) for p in soup.find_all("p")]
+    paras = [p for p in paras if p]
+
+    pos_pron = definition = example = None
+    for p in paras:
+        if example is None and p.startswith("//"):
+            example = p.lstrip("/ ").strip()
+        elif pos_pron is None and "•" in p:
+            # "Comely • \KUM-lee\ • adjective" -> "adjective \KUM-lee\"
+            parts = [x.strip() for x in p.split("•")[1:] if x.strip()]
+            pos_pron = " ".join(reversed(parts)) or None
+        elif definition is None and word and re.search(r"\bmeans?\b", p, re.I):
+            definition = p
+    if definition is None:
+        # First real paragraph that isn't the headword line or example
+        definition = next((p for p in paras if "•" not in p and not p.startswith("//")), None)
+
+    if not word:
+        raise RuntimeError("Could not parse word from RSS feed.")
+
+    slug = link.rstrip("/").split("/")[-1] if link else None
+    return {
+        "word": word,
+        "pos_pron": pos_pron,
+        "definition": definition,
+        "example": example,
+        "slug": slug,
+        "source_url": link or URL,
+    }
+
+
+def _fetch_rss():
+    headers = dict(HEADERS, Accept="application/rss+xml,application/xml;q=0.9,*/*;q=0.8")
+    resp = requests.get(RSS_URL, headers=headers, timeout=20)
+    resp.raise_for_status()
+    return _parse_rss(resp.text)
+
+
+# --------------------------------------------------------------------------
+def scrape_word():
+    errors = []
+    for name, fn in (
+        ("page", _fetch_with_requests),
+        ("rss", _fetch_rss),
+        ("playwright", _fetch_with_playwright),
+    ):
+        try:
+            data = fn()
+            print(f"    (source: {name})")
+            return data
+        except Exception as exc:  # try the next source
+            print(f"    {name} failed: {exc}")
+            errors.append(f"{name}: {exc}")
+    raise RuntimeError("All word-of-the-day sources failed -> " + " | ".join(errors))
 
 
 if __name__ == "__main__":
