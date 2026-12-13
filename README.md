@@ -1,4 +1,4 @@
-# Daily Tamil Word of the Day → Instagram + Facebook
+# Daily Tamil Word of the Day → Instagram + Facebook + Threads + YouTube Shorts + LinkedIn
 
 Scrapes Merriam-Webster's Word of the Day, translates it to Tamil with
 Gemini, renders a single 1080×1080 image, and posts it to **both
@@ -7,6 +7,8 @@ day, on free GitHub Actions.
 
 ## Pipeline
 scrape → translate (Tamil) → render (HTML→PNG) → post to Instagram + Facebook Page
+(+ Threads, a vertical YouTube Short added to a playlist, and LinkedIn —
+all optional; see SETUP_YOUTUBE_LINKEDIN.md)
 
 ## Timing
 Cron `0 13 * * *` = 13:00 UTC = 18:30 IST. GitHub's scheduler can run a

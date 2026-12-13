@@ -393,7 +393,7 @@ def publish_threads(image_paths, caption, token):
 
 # ---------- orchestration ----------
 
-def publish_all(image_path, caption, extra_images=None):
+def publish_all(image_path, caption, extra_images=None, youtube_title=None):
     """Post to every platform. Returns a dict of results; a failure on one
     is recorded but does not prevent the others from posting.
 
@@ -445,6 +445,31 @@ def publish_all(image_path, caption, extra_images=None):
         except Exception as e:
             results["threads"] = f"FAILED: {e}"
             print(f"    Threads FAILED: {e}")
+
+    if os.environ.get("YT_REFRESH_TOKEN"):
+        try:
+            from video import make_short
+            from youtube import upload_short
+            follow = images[1] if multi else None
+            short = make_short(image_path, follow)
+            try:
+                results["youtube"] = upload_short(
+                    short, youtube_title or "Word of the Day #Shorts", caption)
+            finally:
+                os.remove(short)
+            print(f"    YouTube OK: https://youtube.com/shorts/{results['youtube']}")
+        except Exception as e:
+            results["youtube"] = f"FAILED: {e}"
+            print(f"    YouTube FAILED: {e}")
+
+    if os.environ.get("LINKEDIN_ENABLED", "").lower() == "true":
+        try:
+            from linkedin import publish_linkedin
+            results["linkedin"] = publish_linkedin(image_path, caption)
+            print(f"    LinkedIn OK: {results['linkedin']}")
+        except Exception as e:
+            results["linkedin"] = f"FAILED: {e}"
+            print(f"    LinkedIn FAILED: {e}")
 
     # Fail the run only if NOTHING posted (both failed/skipped).
     posted = [v for v in results.values()
