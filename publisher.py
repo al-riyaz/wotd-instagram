@@ -462,14 +462,6 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
             results["youtube"] = f"FAILED: {e}"
             print(f"    YouTube FAILED: {e}")
 
-    if os.environ.get("LINKEDIN_ENABLED", "").lower() == "true":
-        try:
-            from linkedin import publish_linkedin
-            results["linkedin"] = publish_linkedin(image_path, caption)
-            print(f"    LinkedIn OK: {results['linkedin']}")
-        except Exception as e:
-            results["linkedin"] = f"FAILED: {e}"
-            print(f"    LinkedIn FAILED: {e}")
 
     # Fail the run only if NOTHING posted (both failed/skipped).
     posted = [v for v in results.values()

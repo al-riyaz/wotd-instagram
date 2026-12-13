@@ -22,7 +22,7 @@ def main():
     print("3/4 Rendering post image...")
     image = render_post(word_data, translation)
 
-    print("4/4 Publishing (Instagram, Facebook, Threads, YouTube, LinkedIn)...")
+    print("4/4 Publishing (Instagram, Facebook, Threads, YouTube Shorts)...")
     caption = build_caption(word_data, translation)
     # Optional second slide (follow card). Delete the file to go back to
     # single-image posts.
