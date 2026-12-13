@@ -1,6 +1,6 @@
-"""Scrape the Merriam-Webster Word of the Day.
+"""Scrape the English Word of the Day.
 
-Merriam-Webster blocks obvious bots (and is stricter with datacenter IPs
+The source site blocks obvious bots (and is stricter with datacenter IPs
 such as GitHub Actions runners), so we try three sources in order:
 
   1. The WOTD page with full browser-like headers.
