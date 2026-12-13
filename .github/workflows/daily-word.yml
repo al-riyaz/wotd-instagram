@@ -1,4 +1,4 @@
-name: Daily Tamil Word of the Day (IG + FB)
+name: Daily Tamil Word of the Day (IG + FB + Threads)
 
 on:
   schedule:
@@ -36,6 +36,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID:     ${{ secrets.IG_USER_ID }}
           FB_PAGE_ID:     ${{ secrets.FB_PAGE_ID }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}   # optional
           # S3 image hosting for Instagram (private bucket + presigned URL):
           S3_BUCKET:       ${{ secrets.S3_BUCKET }}
           AWS_REGION:      ${{ secrets.AWS_REGION }}

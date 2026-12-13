@@ -32,21 +32,32 @@ def _headers():
     }
 
 
-def read_token():
-    """Return the current Instagram access token from the Gist."""
+THREADS_TOKEN_FILE = "threads_token.json"
+THREADS_GRAPH = "https://graph.threads.net"
+
+
+def read_token(filename=TOKEN_FILE):
+    """Return the access token stored in `filename` in the Gist.
+
+    For the optional Threads file, returns None if the file doesn't exist.
+    """
     gid = os.environ["GIST_ID"]
     r = requests.get(f"{GIST_API}/{gid}", headers=_headers(), timeout=30)
     r.raise_for_status()
-    content = r.json()["files"][TOKEN_FILE]["content"]
-    return json.loads(content)["access_token"]
+    files = r.json()["files"]
+    if filename not in files:
+        if filename == TOKEN_FILE:
+            raise KeyError(f"{TOKEN_FILE} not found in the Gist")
+        return None
+    return json.loads(files[filename]["content"])["access_token"]
 
 
-def write_token(new_token):
+def write_token(new_token, filename=TOKEN_FILE):
     """Store a refreshed token back into the Gist."""
     gid = os.environ["GIST_ID"]
     payload = {
         "files": {
-            TOKEN_FILE: {
+            filename: {
                 "content": json.dumps(
                     {
                         "access_token": new_token,
@@ -102,15 +113,63 @@ def refresh_token(current_token):
     return r.json().get("access_token", current_token)
 
 
+def refresh_threads_token(current_token):
+    """Threads long-lived tokens (~60 days) refresh with th_refresh_token."""
+    r = requests.get(
+        f"{THREADS_GRAPH}/refresh_access_token",
+        params={"grant_type": "th_refresh_token", "access_token": current_token},
+        timeout=30,
+    )
+    if r.status_code != 200:
+        try:
+            err = r.json().get("error", {})
+        except ValueError:
+            err = {}
+        if err.get("code") == 190:
+            raise RuntimeError(
+                "Threads token is invalid and cannot be refreshed — generate a "
+                "new long-lived Threads token and paste it into the Gist's "
+                f"{THREADS_TOKEN_FILE}. Meta said: {err.get('message', '')[:200]}"
+            )
+        print(f"    ! threads refresh skipped: {r.status_code} {r.text[:120]}")
+        return current_token
+    return r.json().get("access_token", current_token)
+
+
 def refresh_and_store():
-    """Read -> refresh -> write. Used by both the daily and weekly jobs."""
-    current = read_token()
-    new = refresh_token(current)
-    if new and new != current:
-        write_token(new)
-        print("    token refreshed and stored")
-    else:
-        print("    token unchanged (not refreshed this time)")
+    """Read -> refresh -> write. Used by both the daily and weekly jobs.
+
+    Refreshes the Instagram/Facebook token, and the Threads token too if
+    threads_token.json exists in the Gist. Both are attempted; any fatal
+    error is raised at the end so one doesn't block the other.
+    """
+    errors = []
+    new = None
+    try:
+        current = read_token()
+        new = refresh_token(current)
+        if new and new != current:
+            write_token(new)
+            print("    token refreshed and stored")
+        else:
+            print("    token unchanged (not refreshed this time)")
+    except Exception as e:
+        errors.append(str(e))
+
+    try:
+        th_current = read_token(THREADS_TOKEN_FILE)
+        if th_current:
+            th_new = refresh_threads_token(th_current)
+            if th_new and th_new != th_current:
+                write_token(th_new, THREADS_TOKEN_FILE)
+                print("    threads token refreshed and stored")
+            else:
+                print("    threads token unchanged (not refreshed this time)")
+    except Exception as e:
+        errors.append(str(e))
+
+    if errors:
+        raise RuntimeError(" | ".join(errors))
     return new
 
 

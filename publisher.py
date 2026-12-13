@@ -1,4 +1,4 @@
-"""Publish the daily word image to BOTH Instagram and a Facebook Page.
+"""Publish the daily word image to Instagram, a Facebook Page and Threads.
 
 Both use Meta's Graph API and the same token family. The functions are
 independent so a failure on one platform doesn't block the other.
@@ -16,9 +16,10 @@ import os
 import time
 import requests
 
-from token_store import read_token
+from token_store import read_token, THREADS_TOKEN_FILE
 
 GRAPH = "https://graph.facebook.com/v21.0"
+THREADS_GRAPH = "https://graph.threads.net/v1.0"
 
 # HTTP statuses worth retrying: rate limits + transient server errors.
 # A 400 (bad request / bad permissions / wrong id) is NOT retried — it's
@@ -240,6 +241,53 @@ def preflight_facebook(token):
     return None  # all good
 
 
+# ---------- Threads ----------
+#
+# Threads has its own API host and its own token (stored in the Gist as
+# threads_token.json). Like Instagram it fetches the image from a URL.
+# Optional: skipped unless THREADS_USER_ID is set.
+
+THREADS_TEXT_LIMIT = 500
+
+
+def publish_threads(image_path, caption, token):
+    th_user = os.environ["THREADS_USER_ID"]
+    text = caption
+    if len(text) > THREADS_TEXT_LIMIT:
+        text = text[: THREADS_TEXT_LIMIT - 1].rstrip() + "…"
+    s3_key, image_url = _s3_upload_presigned(image_path)
+    try:
+        r = _request_with_retry(
+            "POST", f"{THREADS_GRAPH}/{th_user}/threads",
+            data={"media_type": "IMAGE", "image_url": image_url,
+                  "text": text, "access_token": token},
+            timeout=60,
+        )
+        creation_id = r.json()["id"]
+
+        # Meta recommends waiting for the container to finish processing.
+        for _ in range(12):
+            time.sleep(5)
+            st = requests.get(
+                f"{THREADS_GRAPH}/{creation_id}",
+                params={"fields": "status,error_message", "access_token": token},
+                timeout=30,
+            ).json()
+            if st.get("status") == "FINISHED":
+                break
+            if st.get("status") == "ERROR":
+                raise RuntimeError(f"Threads container error: {st.get('error_message')}")
+
+        r = _request_with_retry(
+            "POST", f"{THREADS_GRAPH}/{th_user}/threads_publish",
+            data={"creation_id": creation_id, "access_token": token},
+            timeout=60,
+        )
+        return r.json().get("id")
+    finally:
+        _s3_delete(s3_key)
+
+
 # ---------- orchestration ----------
 
 def publish_all(image_path, caption):
@@ -271,6 +319,17 @@ def publish_all(image_path, caption):
         except Exception as e:
             results["facebook"] = f"FAILED: {e}"
             print(f"    Facebook FAILED: {e}")
+
+    if os.environ.get("THREADS_USER_ID"):
+        try:
+            th_token = read_token(THREADS_TOKEN_FILE)
+            if not th_token:
+                raise RuntimeError(f"{THREADS_TOKEN_FILE} missing from the Gist")
+            results["threads"] = publish_threads(image_path, caption, th_token)
+            print(f"    Threads OK: {results['threads']}")
+        except Exception as e:
+            results["threads"] = f"FAILED: {e}"
+            print(f"    Threads FAILED: {e}")
 
     # Fail the run only if NOTHING posted (both failed/skipped).
     posted = [v for v in results.values()
