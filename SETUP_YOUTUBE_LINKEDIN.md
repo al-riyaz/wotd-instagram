@@ -11,6 +11,13 @@ Each day the square card becomes an ~11 s vertical 1080×1920 video
 (slow push-in → fade to the follow card), uploaded with `#Shorts` in the
 title and added to your playlist.
 
+### Already have it from Monoloop?
+The Monoloop repo uses the same secret names and its token already has
+playlist access. Copy `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and
+`YT_REFRESH_TOKEN` from Monoloop's `secrets.properties` into this repo's
+secrets and skip steps 1–2. The playlist "Tamil Word of the Day" is
+created automatically (rename with the variable `YT_PLAYLIST_NAME`).
+
 ### 1. Google Cloud project
 1. https://console.cloud.google.com → new project (e.g. `wotd-shorts`).
 2. **APIs & Services → Library → YouTube Data API v3 → Enable.**
@@ -32,7 +39,8 @@ Sign in with the Google account that owns the channel. It prints
 (Create the playlist on YouTube first if it doesn't exist.)
 
 ### 3. GitHub secrets
-`YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `YT_PLAYLIST_ID`.
+`YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
+Playlist: auto-created by name (`YT_PLAYLIST_NAME` variable), or set `YT_PLAYLIST_ID`.
 Optional repo **variable** `YT_PRIVACY` = `public` (default) / `unlisted` / `private`.
 
 ### 4. ⚠️ The audit — needed for PUBLIC videos

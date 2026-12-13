@@ -6,7 +6,9 @@ long as the Google OAuth consent screen is set to "In production".
 
 Secrets:
   YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN  - OAuth client + token
-  YT_PLAYLIST_ID     - playlist to add each Short to (optional)
+  YT_PLAYLIST_ID     - playlist id to add each Short to (optional), or
+  YT_PLAYLIST_NAME   - playlist title; found or created (public) on first run.
+                       Default "Tamil Word of the Day".
   YT_PRIVACY         - public | unlisted | private (default public)
 
 NOTE: until your Google Cloud project passes YouTube's API compliance
@@ -39,6 +41,37 @@ def _access_token():
             "Publish the app and re-run setup_youtube_token.py."
         )
     return r.json()["access_token"]
+
+
+def _playlist_by_name(auth):
+    """Find the playlist titled YT_PLAYLIST_NAME on the channel, creating
+    it (public) the first time."""
+    name = os.environ.get("YT_PLAYLIST_NAME") or "Tamil Word of the Day"
+    page = None
+    while True:
+        params = {"part": "snippet", "mine": "true", "maxResults": 50}
+        if page:
+            params["pageToken"] = page
+        r = requests.get(f"{API}/playlists", params=params, headers=auth, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        for p in data.get("items", []):
+            if p["snippet"]["title"].strip().lower() == name.lower():
+                return p["id"]
+        page = data.get("nextPageToken")
+        if not page:
+            break
+    r = requests.post(
+        f"{API}/playlists", params={"part": "snippet,status"},
+        headers={**auth, "Content-Type": "application/json"},
+        json={"snippet": {"title": name,
+                          "description": "A new English word every day, explained in Tamil."},
+              "status": {"privacyStatus": "public"}},
+        timeout=30,
+    )
+    r.raise_for_status()
+    print(f"    created playlist '{name}'")
+    return r.json()["id"]
 
 
 def build_title(word_data, translation):
@@ -100,7 +133,11 @@ def upload_short(video_path, title, description, tags=None):
         print("    ! YouTube kept the video PRIVATE — the API project hasn't "
               "passed YouTube's audit yet (see SETUP_YOUTUBE_LINKEDIN.md).")
 
-    playlist = os.environ.get("YT_PLAYLIST_ID")
+    try:
+        playlist = os.environ.get("YT_PLAYLIST_ID") or _playlist_by_name(auth)
+    except Exception as e:
+        playlist = None
+        print(f"    ! could not find/create playlist: {e}")
     if playlist:
         r = requests.post(
             f"{API}/playlistItems", params={"part": "snippet"},
