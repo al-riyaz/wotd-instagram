@@ -27,7 +27,10 @@ THREADS_GRAPH = "https://graph.threads.net/v1.0"
 RETRYABLE = {429, 500, 502, 503, 504}
 
 
-def _request_with_retry(method, url, *, retries=3, backoff=5, **kwargs):
+RETRY_WAITS = (5, 20, 60)   # seconds between attempts; Meta 5xx often clears in a minute
+
+
+def _request_with_retry(method, url, *, retries=4, **kwargs):
     """Call the API, retrying only on transient errors with backoff.
 
     Permanent errors (e.g. 400) raise immediately with the API's message
@@ -40,7 +43,7 @@ def _request_with_retry(method, url, *, retries=3, backoff=5, **kwargs):
             return resp
         last = resp
         if resp.status_code in RETRYABLE and attempt < retries:
-            wait = backoff * attempt
+            wait = RETRY_WAITS[min(attempt - 1, len(RETRY_WAITS) - 1)]
             print(f"    transient {resp.status_code}, retry {attempt}/{retries} in {wait}s...")
             time.sleep(wait)
             continue
@@ -249,13 +252,17 @@ def publish_facebook(image_path, caption, user_token):
     page_token = _get_page_token(user_token)
 
     # Facebook accepts the raw image bytes directly — no hosting needed.
+    # Pass BYTES, not an open file: a file handle is used up by the first
+    # attempt, so a retry would upload an empty file and Facebook answers
+    # "(#324) Requires upload file".
     with open(image_path, "rb") as f:
-        r = _request_with_retry(
-            "POST", f"{GRAPH}/{page_id}/photos",
-            data={"caption": caption, "access_token": page_token},
-            files={"source": f},
-            timeout=120,
-        )
+        img = f.read()
+    r = _request_with_retry(
+        "POST", f"{GRAPH}/{page_id}/photos",
+        data={"caption": caption, "access_token": page_token},
+        files={"source": (os.path.basename(image_path), img)},
+        timeout=120,
+    )
     return r.json().get("post_id") or r.json().get("id")
 
 
@@ -268,12 +275,13 @@ def publish_facebook_multi(image_paths, caption, user_token):
     media_ids = []
     for path in image_paths:
         with open(path, "rb") as f:
-            r = _request_with_retry(
-                "POST", f"{GRAPH}/{page_id}/photos",
-                data={"published": "false", "access_token": page_token},
-                files={"source": f},
-                timeout=120,
-            )
+            img = f.read()
+        r = _request_with_retry(
+            "POST", f"{GRAPH}/{page_id}/photos",
+            data={"published": "false", "access_token": page_token},
+            files={"source": (os.path.basename(path), img)},
+            timeout=120,
+        )
         media_ids.append(r.json()["id"])
     data = {"message": caption, "access_token": page_token}
     for i, mid in enumerate(media_ids):
