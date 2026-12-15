@@ -6,16 +6,55 @@ for structured JSON back.
 
 Endpoint: generativelanguage.googleapis.com/v1beta/models/{model}:generateContent
 Auth: x-goog-api-key header (key from Google AI Studio).
+
+Resilience: if the main model is overloaded (503) or rate-limited (429),
+we wait and retry, then fall back to other Flash models, which usually
+have spare capacity when one is busy.
 """
 import os
 import json
+import time
 import requests
 
-# gemini-flash-latest tracks the newest stable Flash model so this keeps
-# working as Google ships new versions. Override with GEMINI_MODEL if you
-# want to pin a specific one (e.g. gemini-2.5-flash).
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+# Override with GEMINI_MODEL to pin a specific one.
+MODEL = os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
+# Tried in order if MODEL keeps failing. Override with
+# GEMINI_FALLBACK_MODELS (comma-separated).
+FALLBACKS = [m.strip() for m in (os.environ.get("GEMINI_FALLBACK_MODELS")
+             or "gemini-flash-latest,gemini-flash-lite-latest").split(",") if m.strip()]
 BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+RETRYABLE = {429, 500, 502, 503, 504}
+WAITS = (10, 30)   # seconds between attempts on the same model
+
+
+def _call(model, api_key, body):
+    """Try one model a few times. Returns the response JSON, or None if the
+    model stays unavailable so the caller can move on to a fallback."""
+    for attempt in range(len(WAITS) + 1):
+        resp = None
+        try:
+            resp = requests.post(
+                f"{BASE}/{model}:generateContent",
+                headers={"x-goog-api-key": api_key,
+                         "Content-Type": "application/json"},
+                json=body, timeout=60,
+            )
+        except requests.RequestException as e:
+            print(f"    {model}: network error {e}")
+        if resp is not None:
+            if resp.status_code < 400:
+                return resp.json()
+            if resp.status_code == 404:
+                print(f"    {model}: not found, skipping")
+                return None
+            if resp.status_code not in RETRYABLE:
+                resp.raise_for_status()      # 400/401/403: config problem, stop
+        code = resp.status_code if resp is not None else "network"
+        if attempt < len(WAITS):
+            print(f"    {model}: {code}, retry in {WAITS[attempt]}s...")
+            time.sleep(WAITS[attempt])
+    print(f"    {model}: still failing, trying next model")
+    return None
 
 
 def translate(word, definition):
@@ -33,23 +72,21 @@ Return:
 Respond with ONLY valid JSON, no markdown, in this exact shape:
 {{"word": "...", "gloss": "..."}}"""
 
-    resp = requests.post(
-        f"{BASE}/{MODEL}:generateContent",
-        headers={
-            "x-goog-api-key": api_key,
-            "Content-Type": "application/json",
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
         },
-        json={
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.2,
-                "responseMimeType": "application/json",
-            },
-        },
-        timeout=60,
-    )
-    resp.raise_for_status()
-    data = resp.json()
+    }
+
+    data = None
+    for model in [MODEL] + [m for m in FALLBACKS if m != MODEL]:
+        data = _call(model, api_key, body)
+        if data is not None:
+            break
+    if data is None:
+        raise RuntimeError("Gemini unavailable on every model; try again later")
 
     # Extract text from the first candidate's parts
     text = "".join(
