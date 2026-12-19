@@ -63,14 +63,15 @@ def translate(word, definition):
     prompt = f"""Translate this English dictionary word into Tamil.
 
 Word: {word}
-Definition (use this to pick the correct sense): {definition}
+Definition (use this to pick the correct sense): {definition or "(not given — use the most common sense)"}
 
 Return:
 - "word": the Tamil translation of the word
 - "gloss": a short (max 8 word) definition in Tamil
+- "en": a plain one-sentence English definition (max 20 words) for that sense
 
 Respond with ONLY valid JSON, no markdown, in this exact shape:
-{{"word": "...", "gloss": "..."}}"""
+{{"word": "...", "gloss": "...", "en": "..."}}"""
 
     body = {
         "contents": [{"parts": [{"text": prompt}]}],

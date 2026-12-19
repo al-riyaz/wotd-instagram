@@ -18,6 +18,10 @@ def main():
     print("2/4 Translating to Tamil...")
     translation = translate(word_data["word"], word_data.get("definition", ""))
     print(f"    -> {translation['word']}")
+    if not word_data.get("definition") and translation.get("en"):
+        # Scraper found no clean definition: use Gemini's English one.
+        word_data["definition"] = translation["en"]
+        print("    (definition from Gemini)")
 
     print("3/4 Rendering post image...")
     image = render_post(word_data, translation)
