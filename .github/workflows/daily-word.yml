@@ -11,6 +11,10 @@ on:
         description: 'Test run: build the post and show it, but do NOT post anywhere'
         type: boolean
         default: true
+      telegram_only:
+        description: 'Telegram test: send the post ONLY to your Telegram (overrides Test run)'
+        type: boolean
+        default: false
 
 jobs:
   post:
@@ -66,10 +70,11 @@ jobs:
           # Only a manual run with the box ticked is a test run; the daily
           # schedule always posts.
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          TELEGRAM_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.telegram_only }}
         run: python main.py
 
       - name: Upload test-run preview
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && !inputs.telegram_only }}
         uses: actions/upload-artifact@v4
         with:
           name: dry-run-preview

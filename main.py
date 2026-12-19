@@ -34,6 +34,10 @@ def main():
     from youtube import build_title
     yt_title = build_title(word_data, translation)
 
+    if os.environ.get("TELEGRAM_ONLY", "").lower() == "true":
+        telegram_test(image, extra, caption)
+        return
+
     if os.environ.get("DRY_RUN", "").lower() == "true":
         dry_run_preview(word_data, translation, image, extra, caption, yt_title)
         return
@@ -45,6 +49,25 @@ def main():
     print("Refreshing access token...")
     from token_store import refresh_and_store
     refresh_and_store()
+
+
+def telegram_test(image, extra, caption):
+    """Telegram test: send today's post (album + caption, then the Short)
+    to your Telegram only. Nothing goes to the public platforms."""
+    from publisher import _square
+    from telegram import send_to_telegram
+    from video import make_short
+
+    print("4/4 TELEGRAM TEST — sending to Telegram only...")
+    if not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
+        raise RuntimeError("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set")
+    images = [image] + [_square(p) for p in extra]
+    short = make_short(image, images[1] if len(images) > 1 else None)
+    try:
+        send_to_telegram(images, "🧪 TELEGRAM TEST\n\n" + caption, short)
+    finally:
+        os.remove(short)
+    print("    Telegram OK — check your Telegram")
 
 
 def dry_run_preview(word_data, translation, image, extra, caption, yt_title):
