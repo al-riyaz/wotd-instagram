@@ -26,20 +26,73 @@ def main():
     print("3/4 Rendering post image...")
     image = render_post(word_data, translation)
 
-    print("4/4 Publishing (Instagram, Facebook, Threads, YouTube Shorts)...")
     caption = build_caption(word_data, translation)
     # Optional second slide (follow card). Delete the file to go back to
     # single-image posts.
     follow_card = os.path.join(os.path.dirname(__file__), "assets", "follow_card.jpg")
     extra = [follow_card] if os.path.exists(follow_card) else []
     from youtube import build_title
-    publish_all(image, caption, extra_images=extra,
-                youtube_title=build_title(word_data, translation))
+    yt_title = build_title(word_data, translation)
+
+    if os.environ.get("DRY_RUN", "").lower() == "true":
+        dry_run_preview(word_data, translation, image, extra, caption, yt_title)
+        return
+
+    print("4/4 Publishing (Instagram, Facebook, Threads, YouTube Shorts)...")
+    publish_all(image, caption, extra_images=extra, youtube_title=yt_title)
 
     # Keep the token alive: refresh and store the new 60-day token.
     print("Refreshing access token...")
     from token_store import refresh_and_store
     refresh_and_store()
+
+
+def dry_run_preview(word_data, translation, image, extra, caption, yt_title):
+    """Test run: build everything that WOULD be posted, post nothing.
+
+    Writes the files to dry_run/ (uploaded by the workflow as a
+    downloadable artifact) and prints the caption to the log and to the
+    run's Summary page.
+    """
+    import shutil
+    from publisher import _square
+    from video import make_short
+
+    out = os.path.join(os.path.dirname(__file__), "dry_run")
+    os.makedirs(out, exist_ok=True)
+    print("4/4 DRY RUN — nothing will be posted. Building preview...")
+
+    shutil.copy(image, os.path.join(out, "1_post.png"))
+    follow = None
+    if extra:
+        follow = _square(extra[0])
+        shutil.copy(follow, os.path.join(out, "2_follow_card.jpg"))
+    make_short(image, follow, os.path.join(out, "youtube_short.mp4"))
+    with open(os.path.join(out, "caption.txt"), "w", encoding="utf-8") as f:
+        f.write(caption)
+
+    report = "\n".join([
+        "## Dry run: what would be posted",
+        "",
+        f"**Word:** {word_data['word']}  ",
+        f"**Definition:** {word_data.get('definition') or '(none)'}  ",
+        f"**Tamil:** {translation['word']} — {translation['gloss']}  ",
+        f"**YouTube title:** {yt_title}",
+        "",
+        "**Caption (Instagram / Facebook / Threads / YouTube description):**",
+        "",
+        "```",
+        caption,
+        "```",
+        "",
+        "Images and the Short are in the **dry-run-preview** artifact "
+        "at the bottom of this run's Summary page.",
+    ])
+    print(report)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(report + "\n")
 
 
 if __name__ == "__main__":
