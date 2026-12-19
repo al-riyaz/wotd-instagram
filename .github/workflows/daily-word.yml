@@ -5,7 +5,12 @@ on:
     # GitHub Actions cron is ALWAYS in UTC.
     # 6:30 PM IST (Asia/Kolkata, UTC+5:30) = 13:00 UTC
     - cron: '0 13 * * *'
-  workflow_dispatch:   # manual "Run workflow" button for testing
+  workflow_dispatch:   # manual "Run workflow" button
+    inputs:
+      dry_run:
+        description: 'Test run: build the post and show it, but do NOT post anywhere'
+        type: boolean
+        default: true
 
 jobs:
   post:
@@ -54,4 +59,15 @@ jobs:
           YT_PLAYLIST_ID:   ${{ secrets.YT_PLAYLIST_ID }}     # optional
           YT_PLAYLIST_NAME: ${{ vars.YT_PLAYLIST_NAME }}      # optional, default 'Tamil Word of the Day'
           YT_PRIVACY:       ${{ vars.YT_PRIVACY }}          # public/unlisted/private
+          # Only a manual run with the box ticked is a test run; the daily
+          # schedule always posts.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: python main.py
+
+      - name: Upload test-run preview
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-preview
+          path: dry_run/
+          retention-days: 7
