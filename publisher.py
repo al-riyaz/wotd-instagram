@@ -471,12 +471,36 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
             print(f"    YouTube FAILED: {e}")
 
 
+    # Telegram copy for posting by hand to WhatsApp / ShareChat. Not counted
+    # as "posted" below — it's a delivery to you, not a public post.
+    telegram = None
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+        short = None
+        try:
+            from telegram import send_to_telegram
+            from video import make_short
+            try:
+                short = make_short(image_path, images[1] if multi else None)
+            except Exception as e:
+                print(f"    (Telegram: couldn't build video, sending images only: {e})")
+            send_to_telegram(images, caption, short)
+            telegram = "sent"
+            print("    Telegram OK (for WhatsApp / ShareChat)")
+        except Exception as e:
+            telegram = f"FAILED: {e}"
+            print(f"    Telegram FAILED: {e}")
+        finally:
+            if short:
+                os.remove(short)
+
     # Fail the run only if NOTHING posted (both failed/skipped).
     posted = [v for v in results.values()
               if not str(v).startswith(("FAILED", "SKIPPED"))]
     if not posted:
         raise RuntimeError(f"Nothing posted: {results}")
 
+    if telegram:
+        results["telegram"] = telegram
     return results
 
 
