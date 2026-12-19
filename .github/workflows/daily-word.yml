@@ -59,6 +59,10 @@ jobs:
           YT_PLAYLIST_ID:   ${{ secrets.YT_PLAYLIST_ID }}     # optional
           YT_PLAYLIST_NAME: ${{ vars.YT_PLAYLIST_NAME }}      # optional, default 'Tamil Word of the Day'
           YT_PRIVACY:       ${{ vars.YT_PRIVACY }}          # public/unlisted/private
+          # Telegram copy for posting by hand to WhatsApp / ShareChat
+          # (same bot as Monoloop; skipped if not set)
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID:   ${{ secrets.TELEGRAM_CHAT_ID }}
           # Only a manual run with the box ticked is a test run; the daily
           # schedule always posts.
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
