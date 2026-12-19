@@ -8,7 +8,7 @@ on:
   workflow_dispatch:   # manual "Run workflow" button
     inputs:
       dry_run:
-        description: 'Test run: build the post and show it, but do NOT post anywhere'
+        description: 'Test run: build the post and send it only to your Telegram (no public posts)'
         type: boolean
         default: true
 

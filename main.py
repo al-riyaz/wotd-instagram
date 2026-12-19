@@ -89,6 +89,23 @@ def dry_run_preview(word_data, translation, image, extra, caption, yt_title):
         "at the bottom of this run's Summary page.",
     ])
     print(report)
+
+    # Also send the preview to Telegram, so a test run checks the bot too.
+    # (Telegram is private to you; nothing goes to the public platforms.)
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+        try:
+            from telegram import send_to_telegram
+            imgs = [os.path.join(out, "1_post.png")]
+            if follow:
+                imgs.append(os.path.join(out, "2_follow_card.jpg"))
+            send_to_telegram(imgs, "🧪 TEST RUN — not posted anywhere\n\n" + caption,
+                             os.path.join(out, "youtube_short.mp4"))
+            print("    Telegram OK (test preview sent)")
+        except Exception as e:
+            print(f"    Telegram FAILED: {e}")
+    else:
+        print("    (Telegram secrets not set — preview not sent)")
+
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
