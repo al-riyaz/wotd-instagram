@@ -71,6 +71,8 @@ def _parse_page(html):
             definition = _clean(p.get_text(" ", strip=True))
     if not definition:
         definition = meta("og:description")
+    if definition and _is_boilerplate(definition):
+        definition = None
 
     # Example sentence (line starting with //)
     example = None
@@ -147,6 +149,17 @@ def _parse_rss(xml_text):
     paras = [_clean(p.get_text(" ", strip=True)) for p in soup.find_all("p")]
     paras = [p for p in paras if p]
 
+    # Drop boilerplate: the feed's intro line ("Merriam-Webster's Word of
+    # the Day for December 18, 2026 is:"), "See the entry" links and the
+    # long "Did You Know?" section — none of these is a definition.
+    # Everything from "Did You Know?" on is background trivia, not the
+    # definition, so stop reading there.
+    for i, p in enumerate(paras):
+        if re.match(r"did you know", p, re.I):
+            paras = paras[:i]
+            break
+    paras = [p for p in paras if not _is_boilerplate(p)]
+
     pos_pron = definition = example = None
     for p in paras:
         if example is None and p.startswith("//"):
@@ -173,6 +186,17 @@ def _parse_rss(xml_text):
         "slug": slug,
         "source_url": link or URL,
     }
+
+
+_BOILERPLATE = re.compile(
+    r"merriam|word of the day for|^see the entry|^did you know|^examples?:?$"
+    r"|^what it means|^// ?$|^podcast|^subscribe|is:$",
+    re.I,
+)
+
+
+def _is_boilerplate(p):
+    return bool(_BOILERPLATE.search(p.strip()))
 
 
 def _fetch_rss():
