@@ -314,6 +314,14 @@ def preflight_facebook(token):
 
     pages = r.json().get("data", [])
     ids = {p["id"]: p["name"] for p in pages}
+    if page_id not in ids:
+        # The list can be incomplete (paged, or a system user token). What
+        # matters is whether this token can get the Page's own token.
+        try:
+            _get_page_token(token)
+            return None
+        except Exception:
+            pass
     if not pages:
         return ("token administers no Pages — grant pages_show_list + "
                 "pages_manage_posts and ensure you're a Page admin.")

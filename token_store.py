@@ -85,22 +85,48 @@ def write_token(new_token, filename=TOKEN_FILE):
     r.raise_for_status()
 
 
+def token_info(token):
+    """Ask Meta what kind of token this is: {'type', 'expires_at', ...}.
+
+    Returns {} if Meta can't say (e.g. the token belongs to another app),
+    and the caller then falls back to a normal refresh.
+    """
+    try:
+        r = requests.get(
+            f"{GRAPH}/debug_token",
+            params={
+                "input_token": token,
+                "access_token": f"{os.environ['FB_APP_ID']}|{os.environ['FB_APP_SECRET']}",
+            },
+            timeout=30,
+        )
+        return (r.json().get("data") or {}) if r.status_code == 200 else {}
+    except (requests.RequestException, ValueError):
+        return {}
+
+
 def refresh_token(current_token):
     """Exchange the current long-lived token for a fresh ~60-day one.
 
     Returns the new token string, or the current one unchanged if the API
     declines (e.g. token too new to refresh — allowed only after 24h).
+
+    A never-expiring token (Meta system user) is kept as it is.
     """
-    r = requests.get(
-        f"{GRAPH}/oauth/access_token",
-        params={
-            "grant_type": "fb_exchange_token",
-            "client_id": os.environ["FB_APP_ID"],
-            "client_secret": os.environ["FB_APP_SECRET"],
-            "fb_exchange_token": current_token,
-        },
-        timeout=30,
-    )
+    info = token_info(current_token)
+    if info.get("is_valid") and info.get("expires_at") == 0:
+        print(f"    {info.get('type', '')} token never expires — no refresh needed")
+        return current_token
+    params = {
+        "grant_type": "fb_exchange_token",
+        "client_id": os.environ["FB_APP_ID"],
+        "client_secret": os.environ["FB_APP_SECRET"],
+        "fb_exchange_token": current_token,
+    }
+    if info.get("type") == "SYSTEM_USER":
+        # System user token created with the 60-day option.
+        params["set_token_expires_in_60_days"] = "true"
+    r = requests.get(f"{GRAPH}/oauth/access_token", params=params, timeout=30)
     if r.status_code != 200:
         # A dead token (Meta error code 190: expired, password changed,
         # session invalidated) can never be refreshed — fail loudly so the

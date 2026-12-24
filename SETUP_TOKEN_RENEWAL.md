@@ -88,3 +88,25 @@ Run workflow**.
   gists, nothing else. Rotate it from the same settings page anytime.
 - Nothing is echoed to logs (the refresh function prints status, not the
   token value).
+
+---
+
+## Recommended: a system user token (not tied to your Facebook login)
+
+A normal token is cancelled whenever you change your Facebook password or
+Facebook runs a security check. A **system user** token belongs to your
+Meta Business account instead, and can be set to never expire.
+
+1. Go to https://business.facebook.com/settings and check that the
+   Facebook Page, the Instagram account and the app from `FB_APP_ID` are
+   all in this business.
+2. **Users → System users → Add**.
+3. **Assign assets**: the Page (full control), the Instagram account and
+   the app (Manage app).
+4. **Generate token** → pick the same app → expiry **Never** → tick
+   `instagram_basic`, `instagram_content_publish`, `pages_show_list`,
+   `pages_read_engagement`, `pages_manage_posts`, `business_management`.
+5. Paste it as `access_token` in the Gist's `token.json`. Leave
+   `threads_token.json` alone; Threads has its own token.
+6. Actions → **Weekly Token Refresh → Run workflow**. It should log
+   `SYSTEM_USER token never expires — no refresh needed`.
