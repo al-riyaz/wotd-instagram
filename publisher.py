@@ -314,6 +314,14 @@ def preflight_facebook(token):
 
     pages = r.json().get("data", [])
     ids = {p["id"]: p["name"] for p in pages}
+    if page_id not in ids:
+        # The list can be incomplete (paged, or a system user token). What
+        # matters is whether this token can get the Page's own token.
+        try:
+            _get_page_token(token)
+            return None
+        except Exception:
+            pass
     if not pages:
         return ("token administers no Pages — grant pages_show_list + "
                 "pages_manage_posts and ensure you're a Page admin.")
@@ -401,6 +409,17 @@ def publish_threads(image_paths, caption, token):
 
 # ---------- orchestration ----------
 
+def _note_posted(place):
+    """Note a successful post, so a later run today doesn't repeat it."""
+    path = os.environ.get("POSTED_FILE")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(place + "\n")
+        except OSError as e:
+            print(f"    (warning) could not note the {place} post: {e}")
+
+
 def publish_all(image_path, caption, extra_images=None, youtube_title=None):
     """Post to every platform. Returns a dict of results; a failure on one
     is recorded but does not prevent the others from posting.
@@ -408,28 +427,44 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
     extra_images: optional list of additional image paths. When given, each
     platform gets a carousel / multi-photo post (main image first).
     """
-    token = read_token()
+    # Places to leave alone: already posted today, or not picked for this run.
+    done = set(os.environ.get("DONE", "").split())
+    if done:
+        print(f"    Skipping (already posted or not picked): {', '.join(sorted(done))}")
     images = [image_path] + [_square(p) for p in (extra_images or [])]
     multi = len(images) > 1
     results = {}
 
     # Preflight Facebook so a config problem is reported clearly up front
     # (it doesn't stop Instagram from posting).
-    fb_problem = preflight_facebook(token)
+    token = token_problem = fb_problem = None
+    if not {"instagram", "facebook"} <= done:
+        try:
+            token = read_token()
+        except Exception as e:   # don't let this stop Threads / YouTube
+            token_problem = f"could not read the token from the Gist: {e}"
+    if "facebook" not in done:
+        fb_problem = token_problem or preflight_facebook(token)
     if fb_problem:
         print(f"    ⚠ Facebook preflight: {fb_problem}")
 
-    try:
-        if multi:
-            results["instagram"] = publish_instagram_carousel(images, caption, token)
-        else:
-            results["instagram"] = publish_instagram(image_path, caption, token)
-        print(f"    Instagram OK: {results['instagram']}")
-    except Exception as e:
-        results["instagram"] = f"FAILED: {e}"
-        print(f"    Instagram FAILED: {e}")
+    if "instagram" not in done:
+        try:
+            if token_problem:
+                raise RuntimeError(token_problem)
+            if multi:
+                results["instagram"] = publish_instagram_carousel(images, caption, token)
+            else:
+                results["instagram"] = publish_instagram(image_path, caption, token)
+            _note_posted("instagram")
+            print(f"    Instagram OK: {results['instagram']}")
+        except Exception as e:
+            results["instagram"] = f"FAILED: {e}"
+            print(f"    Instagram FAILED: {e}")
 
-    if fb_problem:
+    if "facebook" in done:
+        pass
+    elif fb_problem:
         results["facebook"] = f"SKIPPED: {fb_problem}"
         print(f"    Facebook SKIPPED: {fb_problem}")
     else:
@@ -438,23 +473,25 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
                 results["facebook"] = publish_facebook_multi(images, caption, token)
             else:
                 results["facebook"] = publish_facebook(image_path, caption, token)
+            _note_posted("facebook")
             print(f"    Facebook OK: {results['facebook']}")
         except Exception as e:
             results["facebook"] = f"FAILED: {e}"
             print(f"    Facebook FAILED: {e}")
 
-    if os.environ.get("THREADS_USER_ID"):
+    if os.environ.get("THREADS_USER_ID") and "threads" not in done:
         try:
             th_token = read_token(THREADS_TOKEN_FILE)
             if not th_token:
                 raise RuntimeError(f"{THREADS_TOKEN_FILE} missing from the Gist")
             results["threads"] = publish_threads(images, caption, th_token)
+            _note_posted("threads")
             print(f"    Threads OK: {results['threads']}")
         except Exception as e:
             results["threads"] = f"FAILED: {e}"
             print(f"    Threads FAILED: {e}")
 
-    if os.environ.get("YT_REFRESH_TOKEN"):
+    if os.environ.get("YT_REFRESH_TOKEN") and "youtube" not in done:
         try:
             from video import make_short
             from youtube import upload_short
@@ -465,6 +502,7 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
                     short, youtube_title or "Word of the Day #Shorts", caption)
             finally:
                 os.remove(short)
+            _note_posted("youtube")
             print(f"    YouTube OK: https://youtube.com/shorts/{results['youtube']}")
         except Exception as e:
             results["youtube"] = f"FAILED: {e}"
@@ -474,7 +512,8 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
     # Telegram copy for posting by hand to WhatsApp / ShareChat. Not counted
     # as "posted" below — it's a delivery to you, not a public post.
     telegram = None
-    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+    if ("telegram" not in done and os.environ.get("TELEGRAM_BOT_TOKEN")
+            and os.environ.get("TELEGRAM_CHAT_ID")):
         short = None
         try:
             from telegram import send_to_telegram
@@ -485,6 +524,7 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
                 print(f"    (Telegram: couldn't build video, sending images only: {e})")
             send_to_telegram(images, caption, short)
             telegram = "sent"
+            _note_posted("telegram")
             print("    Telegram OK (for WhatsApp / ShareChat)")
         except Exception as e:
             telegram = f"FAILED: {e}"
@@ -493,10 +533,10 @@ def publish_all(image_path, caption, extra_images=None, youtube_title=None):
             if short:
                 os.remove(short)
 
-    # Fail the run only if NOTHING posted (both failed/skipped).
+    # Fail the run only if NOTHING it tried got posted.
     posted = [v for v in results.values()
               if not str(v).startswith(("FAILED", "SKIPPED"))]
-    if not posted:
+    if results and not posted:
         raise RuntimeError(f"Nothing posted: {results}")
 
     if telegram:
