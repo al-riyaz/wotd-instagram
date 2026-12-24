@@ -11,8 +11,13 @@ scrape → translate (Tamil) → render (HTML→PNG) → post to Instagram + Fac
 both optional; see SETUP_YOUTUBE.md)
 
 ## Timing
-Cron `0 13 * * *` = 13:00 UTC = 18:30 IST. GitHub's scheduler can run a
-few minutes late under load — fine for a daily post.
+Cron `0 13 * * *` = 13:00 UTC = 18:30 IST. GitHub can start a run hours
+late or skip it, so there are two backup starts (9:07 PM and 11:41 PM IST).
+
+**If a run is skipped or fails**, the next start posts only what is still
+missing for that day's word, and stops if nothing is. Runs you start by
+hand do the same. To pick places yourself, fill in **Post only to these**;
+to repeat a post, tick **Post again**.
 
 ## Required secrets
 Settings → Secrets and variables → Actions → New repository secret:

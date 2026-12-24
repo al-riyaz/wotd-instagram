@@ -5,6 +5,10 @@ on:
     # GitHub Actions cron is ALWAYS in UTC.
     # 6:30 PM IST (Asia/Kolkata, UTC+5:30) = 13:00 UTC
     - cron: '0 13 * * *'
+    # Backups, because GitHub can start a run hours late or skip it. They
+    # post only what is still missing, and stop if nothing is.
+    - cron: '37 15 * * *'   # 9:07 PM IST
+    - cron: '11 18 * * *'   # 11:41 PM IST
   workflow_dispatch:   # manual "Run workflow" button
     inputs:
       dry_run:
@@ -15,9 +19,60 @@ on:
         description: 'Telegram test: send the post ONLY to your Telegram (overrides Test run)'
         type: boolean
         default: false
+      only:
+        description: 'Post only to these (e.g. "instagram facebook"). Empty = everything still missing'
+        type: string
+        default: ''
+      repost:
+        description: 'Post again even where this word is already posted'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read     # lets a run see what earlier runs posted
+
+# One run at a time, so two runs never post the same word together.
+concurrency:
+  group: daily-word
+  cancel-in-progress: false
 
 jobs:
+  # Looks at what is already posted for today's word.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.c.outputs.go }}
+      day: ${{ steps.day.outputs.day }}
+    steps:
+      - uses: actions/checkout@v4
+      # The word changes at midnight US Eastern time, so that is the "day".
+      - id: day
+        run: |
+          echo "day=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+          # A scheduled run delayed past that midnight would post the next
+          # word half a day early, so it leaves it to the evening run.
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(TZ=America/New_York date +%-H)" -lt 8 ]; then
+            echo "late=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::This run started too late: the word has already changed. The evening run will post the new one."
+          fi
+      - id: c
+        if: steps.day.outputs.late != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: instagram facebook ${{ secrets.THREADS_USER_ID && 'threads' }} ${{ secrets.YT_REFRESH_TOKEN && 'youtube' }} ${{ secrets.TELEGRAM_BOT_TOKEN && secrets.TELEGRAM_CHAT_ID && 'telegram' }}
+          ONLY: ${{ inputs.only }}
+          REPOST: ${{ inputs.repost }}
+          ALWAYS: ${{ inputs.dry_run || inputs.telegram_only || false }}
+          WORKFLOW: daily-word.yml
+          FALLBACK_EVENT: schedule
+        run: |
+          SINCE=$(date -u -d "$(TZ=America/New_York date '+%F 00:00 %z')" +%Y-%m-%dT%H:%M:%SZ) \
+            bash .github/scripts/posted.sh "${{ steps.day.outputs.day }}"
+
   post:
+    needs: check
+    if: needs.check.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +95,19 @@ jobs:
       - name: Prepare follow QR
         run: python prepare_qr.py
 
+      # Read again here, so "Re-run failed jobs" also posts only what's missing.
+      - name: See what is already posted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: instagram facebook ${{ secrets.THREADS_USER_ID && 'threads' }} ${{ secrets.YT_REFRESH_TOKEN && 'youtube' }} ${{ secrets.TELEGRAM_BOT_TOKEN && secrets.TELEGRAM_CHAT_ID && 'telegram' }}
+          ONLY: ${{ inputs.only }}
+          REPOST: ${{ inputs.repost }}
+          ALWAYS: ${{ inputs.dry_run || inputs.telegram_only || false }}
+        run: bash .github/scripts/posted.sh "${{ needs.check.outputs.day }}"
+
       - name: Run pipeline
         env:
+          POSTED_FILE: posted.txt
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IG_USER_ID:     ${{ secrets.IG_USER_ID }}
           FB_PAGE_ID:     ${{ secrets.FB_PAGE_ID }}
@@ -72,6 +138,16 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
           TELEGRAM_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.telegram_only }}
         run: python main.py
+
+      - name: Save what was posted
+        if: ${{ always() && !inputs.dry_run && !inputs.telegram_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: posted-${{ needs.check.outputs.day }}
+          path: posted.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
 
       - name: Upload test-run preview
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && !inputs.telegram_only }}
