@@ -19,18 +19,21 @@ list_jobs(){
       --jq '.jobs[] | select(.name != "check" and .conclusion != null and .conclusion != "skipped") | .id' || return 1
   done
 }
-: > posted.txt
+# curl, because newer versions of gh refuse to print logs that hold colour codes.
+get_log(){ curl -fsSL --max-time 60 -H "Authorization: Bearer $GH_TOKEN" -o job.log "${GITHUB_API_URL:-https://api.github.com}/$R/jobs/$1/logs"; }
+: > posted.txt; READ=0; FOUND=0
 if JOBS=$(list_jobs); then
   for ID in $JOBS; do
     OK=0
-    for TRY in 1 2 3; do gh api "$R/jobs/$ID/logs" > job.log && { OK=1; break; }; sleep "${RETRY_WAIT:-5}"; done
+    for TRY in 1 2 3; do get_log "$ID" && { OK=1; break; }; sleep "${RETRY_WAIT:-5}"; done
     [ "$OK" = 1 ] || { echo "::warning::Could not read the log of one earlier run; something may be posted twice"; continue; }
+    READ=$((READ+1))
     # The log puts a time before each line. Lines of the script itself never match, as they hold $DAY, not the date.
     if LINES_=$(grep -aE "^[^ ]+ posted-list\|$DAY\|" job.log); then
-      LISTS=1; cut -d'|' -f3 <<< "$LINES_" | tr -d '\r' | tr ' ' '\n' >> posted.txt
+      LISTS=1; FOUND=$((FOUND+1)); cut -d'|' -f3 <<< "$LINES_" | tr -d '\r' | tr ' ' '\n' >> posted.txt
     fi
   done
-  rm -f job.log
+  rm -f job.log; echo "Read $READ earlier logs; $FOUND list posts for $DAY"
   if [ "$LISTS" = 0 ] && [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "${SINCE:-}" ]; then
     N=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$WORKFLOW" --created ">=$SINCE" ${FALLBACK_EVENT:+--event "$FALLBACK_EVENT"} \
         --json databaseId,conclusion --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .conclusion == \"success\")] | length") || N=0
