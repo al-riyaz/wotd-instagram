@@ -139,20 +139,9 @@ jobs:
           TELEGRAM_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.telegram_only }}
         run: python main.py
 
-      - name: Save what was posted
+      # Only a line in this run's log. Later runs read it (see posted.sh), so nothing is uploaded.
+      - name: Note what was posted
         if: ${{ always() && !inputs.dry_run && !inputs.telegram_only }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: posted-${{ needs.check.outputs.day }}
-          path: posted.txt
-          retention-days: 7
-          overwrite: true
-          if-no-files-found: ignore
-
-      - name: Upload test-run preview
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && !inputs.telegram_only }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dry-run-preview
-          path: dry_run/
-          retention-days: 7
+        env:
+          DAY: ${{ needs.check.outputs.day }}
+        run: echo "posted-list|$DAY|$(sort -u posted.txt 2>/dev/null | xargs)"

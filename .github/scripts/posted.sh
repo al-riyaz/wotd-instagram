@@ -1,26 +1,43 @@
 #!/usr/bin/env bash
 # Works out what is still to be posted for one day, so a later run posts only what is missing.
-# Every run saves a small list ("posted-DAY" artifact) of the places it posted to; this reads those lists.
+# Every run ends by writing one line to its log, "posted-list|DAY|places"; this reads that line from the runs of the last 4 days.
+# Nothing is stored on GitHub for it: no artifacts, no caches. (Deleting a run also deletes its line.)
 # Usage: posted.sh DAY      Needs env GH_TOKEN and WANT (places that are set up, e.g. "instagram facebook youtube").
 # Optional env: ONLY (limit this run to these places), REPOST=true (post again even if already posted),
 #   ALWAYS=true (never skip the run), SINCE + WORKFLOW [+ FALLBACK_EVENT] (scheduled runs with no list saved:
 #   a successful run after SINCE counts as "everything posted").
 # Result: posted.txt, DONE (places to skip) for the next steps, and the output go=true/false.
 set -euo pipefail
-DAY=$1; R="repos/$GITHUB_REPOSITORY/actions/artifacts"; LISTS=0
-: > posted.txt
-if IDS=$(gh api "$R?name=posted-$DAY&per_page=100" --jq '.artifacts[] | select(.expired | not) | .id'); then
-  for ID in $IDS; do
-    if gh api "$R/$ID/zip" > posted.zip && unzip -p posted.zip posted.txt >> posted.txt; then LISTS=1
-    else echo "::warning::Could not read one list of earlier posts; something may be posted twice"; fi
+DAY=$1; R="repos/$GITHUB_REPOSITORY/actions"; LISTS=0
+WF=${GITHUB_WORKFLOW_REF%%@*}; WF=${WF##*/}
+# Finished posting jobs of this workflow, earlier attempts of this same run included.
+list_jobs(){
+  local RUNS RUN
+  RUNS=$(gh api --paginate "$R/workflows/$WF/runs?per_page=100&created=%3E%3D$(date -u -d '4 days ago' +%F)" --jq '.workflow_runs[].id') || return 1
+  for RUN in $RUNS; do
+    gh api "$R/runs/$RUN/jobs?filter=all&per_page=100" \
+      --jq '.jobs[] | select(.name != "check" and .conclusion != null and .conclusion != "skipped") | .id' || return 1
   done
-  if [ "$LISTS" = 0 ] && [ -z "$IDS" ] && [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "${SINCE:-}" ]; then
+}
+: > posted.txt
+if JOBS=$(list_jobs); then
+  for ID in $JOBS; do
+    OK=0
+    for TRY in 1 2 3; do gh api "$R/jobs/$ID/logs" > job.log && { OK=1; break; }; sleep "${RETRY_WAIT:-5}"; done
+    [ "$OK" = 1 ] || { echo "::warning::Could not read the log of one earlier run; something may be posted twice"; continue; }
+    # The log puts a time before each line. Lines of the script itself never match, as they hold $DAY, not the date.
+    if LINES_=$(grep -aE "^[^ ]+ posted-list\|$DAY\|" job.log); then
+      LISTS=1; cut -d'|' -f3 <<< "$LINES_" | tr -d '\r' | tr ' ' '\n' >> posted.txt
+    fi
+  done
+  rm -f job.log
+  if [ "$LISTS" = 0 ] && [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "${SINCE:-}" ]; then
     N=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$WORKFLOW" --created ">=$SINCE" ${FALLBACK_EVENT:+--event "$FALLBACK_EVENT"} \
         --json databaseId,conclusion --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .conclusion == \"success\")] | length") || N=0
     if [ "$N" -gt 0 ]; then echo "An earlier run already succeeded"; tr ' ' '\n' <<< "$WANT" > posted.txt; fi
   fi
 else echo "::warning::Could not check earlier posts; something may be posted twice"; fi
-sort -u posted.txt | sed '/^$/d' > posted.tmp; mv posted.tmp posted.txt; rm -f posted.zip
+sort -u posted.txt | sed '/^$/d' > posted.tmp; mv posted.tmp posted.txt
 has(){ [[ " $1 " == *" $2 "* ]]; }
 POSTED=$(xargs < posted.txt); ONLY=$(tr ',' ' ' <<< "${ONLY:-}" | tr 'A-Z' 'a-z' | xargs); DONE=""; LEFT=""
 for P in $ONLY; do has "$WANT" "$P" || { echo "::error::'$P' is not one of: $WANT"; exit 1; }; done

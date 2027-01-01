@@ -73,8 +73,8 @@ def telegram_test(image, extra, caption):
 def dry_run_preview(word_data, translation, image, extra, caption, yt_title):
     """Test run: build everything that WOULD be posted, post nothing.
 
-    Writes the files to dry_run/ (uploaded by the workflow as a
-    downloadable artifact) and prints the caption to the log and to the
+    Writes the files to dry_run/ (only kept when run on your own computer,
+    GitHub stores nothing) and prints the caption to the log and to the
     run's Summary page.
     """
     import shutil
@@ -108,8 +108,8 @@ def dry_run_preview(word_data, translation, image, extra, caption, yt_title):
         caption,
         "```",
         "",
-        "Images and the Short are in the **dry-run-preview** artifact "
-        "at the bottom of this run's Summary page.",
+        "Images and the Short were built but are not stored on GitHub. To see "
+        "them, run the workflow with the Telegram test box ticked.",
     ])
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
